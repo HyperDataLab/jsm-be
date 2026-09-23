@@ -28,7 +28,7 @@ def classify_rhetorical_moves(sentences: List[Sentence], section_type: SectionTy
     items = []
 
     patterns = []
-    if section_type in (SectionType.INTRO, SectionType.ABS):
+    if section_type in (SectionType.INTRO, SectionType.ABS, SectionType.BG):
         patterns = _INTRO_PATTERNS
         default_move = "BACKGROUND"
     elif section_type in (SectionType.DISC, SectionType.RESULT):

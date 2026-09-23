@@ -5,10 +5,11 @@ from pydantic import BaseModel, Field, ConfigDict
 
 class SectionType(str, Enum):
     """
-    Chuẩn hóa các phần chính trong bài báo khoa học (IMRAD format + ABS/CONCL).
+    Chuẩn hóa các phần chính trong bài báo khoa học (IMRAD format + ABS/CONCL/BG).
     """
     ABS = "ABS"         # Abstract (Tóm tắt)
     INTRO = "INTRO"     # Introduction (Mở đầu / Tổng quan)
+    BG = "BG"           # Background / Related Work (Bối cảnh / Nghiên cứu liên quan)
     METHOD = "METHOD"   # Methodology / Materials and Methods (Phương pháp)
     RESULT = "RESULT"   # Results / Findings (Kết quả thực nghiệm)
     DISC = "DISC"       # Discussion (Thảo luận)
@@ -40,7 +41,8 @@ class Section(BaseModel):
     Biểu diễn một phân đoạn (section) trong bài báo.
     """
     type: SectionType = Field(..., description="Loại phân đoạn đã được chuẩn hóa")
-    title: Optional[str] = Field(default=None, description="Tiêu đề gốc của section trong bài báo (ví dụ: '1. Introduction')")
+    title: Optional[str] = Field(default=None, description="Tiêu đề gốc của section trong bài báo")
+    original_title: Optional[str] = Field(default=None, description="Tiêu đề gốc bóc tách từ PDF/JATS XML (từ Member 2)")
     sentences: List[Sentence] = Field(default_factory=list, description="Danh sách các câu thuộc section này")
 
     model_config = ConfigDict(
@@ -48,6 +50,7 @@ class Section(BaseModel):
             "example": {
                 "type": "INTRO",
                 "title": "1. Introduction",
+                "original_title": "1. Introduction and Background",
                 "sentences": [
                     {
                         "sentence_id": "s001",
@@ -70,6 +73,7 @@ class NormalizedArticle(BaseModel):
     journal_id: Optional[str] = Field(default=None, description="ID hoặc slug của Journal xuất bản")
     journal_name: Optional[str] = Field(default=None, description="Tên tạp chí khoa học (ví dụ: IEEE Transactions on Software Engineering)")
     publication_year: Optional[int] = Field(default=None, description="Năm xuất bản")
+    year: Optional[int] = Field(default=None, description="Năm xuất bản (từ Member 2 data pipeline)")
     authors: List[str] = Field(default_factory=list, description="Danh sách tên các tác giả (hỗ trợ kiểm tra tác giả bias)")
     sections: List[Section] = Field(default_factory=list, description="Danh sách các sections đã bóc tách")
 

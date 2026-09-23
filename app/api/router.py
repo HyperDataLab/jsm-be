@@ -17,3 +17,5 @@ api_v1_router = APIRouter()
 # ── Module Routers ───────────────────────────────────────────────
 api_v1_router.include_router(nlp_router)
 
+from app.modules.journals.router import router as journals_router
+api_v1_router.include_router(journals_router)

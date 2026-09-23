@@ -71,3 +71,55 @@ def test_style_profile_builder(sample_article):
     exemplar = intro_profile.exemplars[0]
     assert exemplar.doi == sample_article.doi
     assert len(exemplar.text) > 0
+
+
+def test_matching_with_member2_output():
+    """
+    Kiểm tra tính tương thích và matching 100% giữa output của Member 2
+    (NormalizerStage) và Input Schema của Member 3 (NormalizedArticle).
+    """
+    member2_output = {
+        "article_id": "12345",
+        "doi": "10.1145/3611643.3616265",
+        "title": "A Systematic Study on Data Pipelines for NLP",
+        "year": 2025,
+        "sections": [
+            {
+                "type": "BG",
+                "original_title": "2. Background and Related Work",
+                "sentences": [
+                    {
+                        "sentence_id": "s_0001",
+                        "text": "Previous work in automated defect prediction relied on handcrafted metrics.",
+                        "tokens": ["Previous", "work", "in", "automated", "defect", "prediction", "relied", "on", "handcrafted", "metrics", "."]
+                    }
+                ]
+            },
+            {
+                "type": "METHOD",
+                "original_title": "3. Methodology and Architecture",
+                "sentences": [
+                    {
+                        "sentence_id": "s_0002",
+                        "text": "The pipeline was evaluated on 500 open-access articles from Crossref.",
+                        "tokens": ["The", "pipeline", "was", "evaluated", "on", "500", "open-access", "articles", "from", "Crossref", "."]
+                    }
+                ]
+            }
+        ]
+    }
+
+    # 1. Member 3 parse dữ liệu từ Member 2
+    article = NormalizedArticle.model_validate(member2_output)
+    assert article.article_id == "12345"
+    assert article.year == 2025
+    assert article.sections[0].type.value == "BG"
+    assert article.sections[0].original_title == "2. Background and Related Work"
+
+    # 2. Member 3 trích xuất đặc trưng NLP
+    features = FeatureExtractorService.extract_features(article)
+    assert "BG" in features.sections
+    assert "METHOD" in features.sections
+    assert features.sections["METHOD"].passive_share == 1.0  # Nhận diện 'was evaluated'
+    assert features.sections["BG"].rhetorical_moves[0].move == "BACKGROUND"
+
