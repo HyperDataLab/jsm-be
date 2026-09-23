@@ -38,7 +38,7 @@ services:
       - minio_data:/data
 
   grobid:
-    image: grobid/grobid:0.8.1
+    image: grobid/grobid:0.8.2-crf
     container_name: jsm_grobid
     restart: unless-stopped
     ports:
