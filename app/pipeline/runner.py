@@ -61,7 +61,8 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         # 5. AUTO CLEANUP RAW FILES (Zero-Disk Footprint)
         if settings.AUTO_CLEANUP_RAW_FILES:
             from app.pipeline.storage import storage_service
-            cleaned = storage_service.delete_prefix(f"raw/{job.journal_id}/")
+            prefix = settings.minio_prefix
+            cleaned = storage_service.delete_prefix(f"{prefix}/{job.journal_id}/")
             print(f"[PipelineRunner] Stage 5: Zero-disk cleanup completed ({cleaned} raw files removed from MinIO).")
 
 
