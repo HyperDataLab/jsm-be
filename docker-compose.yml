@@ -4,13 +4,47 @@ services:
     container_name: jsm_db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: jsm_db
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-jsm_db}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: jsm_redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    volumes:
+      - redis_data:/data
+
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: jsm_minio
+    restart: unless-stopped
+    mem_limit: 256m
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadminpassword}
+      MINIO_BROWSER: ${MINIO_BROWSER:-off}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+
+  grobid:
+    image: grobid/grobid:0.8.1
+    container_name: jsm_grobid
+    restart: unless-stopped
+    ports:
+      - "${GROBID_PORT:-8070}:8070"
+    environment:
+      - JAVA_OPTS=${GROBID_JAVA_OPTS:--Xmx2g -Xms512m}
 
   api:
     build: .
@@ -19,26 +53,62 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/jsm_db
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://postgres:postgres@db:5432/jsm_db}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      MINIO_ENDPOINT: ${DOCKER_MINIO_ENDPOINT:-minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadminpassword}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-jsm-articles}
+      MINIO_SECURE: ${MINIO_SECURE:-false}
+      GROBID_URL: ${DOCKER_GROBID_URL:-http://grobid:8070}
+      AUTO_CLEANUP_RAW_FILES: ${AUTO_CLEANUP_RAW_FILES:-false}
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     depends_on:
       - db
+      - redis
+      - minio
     volumes:
       - .:/app
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  worker:
+    image: jsm-be-api
+    container_name: jsm_worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://postgres:postgres@db:5432/jsm_db}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      MINIO_ENDPOINT: ${DOCKER_MINIO_ENDPOINT:-minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadminpassword}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-jsm-articles}
+      MINIO_SECURE: ${MINIO_SECURE:-false}
+      GROBID_URL: ${DOCKER_GROBID_URL:-http://grobid:8070}
+      AUTO_CLEANUP_RAW_FILES: ${AUTO_CLEANUP_RAW_FILES:-false}
+    depends_on:
+      - db
+      - redis
+      - minio
+    volumes:
+      - .:/app
+    command: python -m app.pipeline.worker
 
   pgadmin:
     image: dpage/pgadmin4:latest
     container_name: jsm_pgadmin
     restart: unless-stopped
     environment:
-      PGADMIN_DEFAULT_EMAIL: admin@jsm.dev
-      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@jsm.dev}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin}
     ports:
-      - "5050:80"
+      - "${PGADMIN_PORT:-5050}:80"
     depends_on:
       - db
 
 volumes:
   postgres_data:
+  redis_data:
+  minio_data:
