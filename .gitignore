@@ -21,10 +21,14 @@ build/
 *.swp
 *.swo
 
-# Testing
+# Testing & Quality Tools
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
+coverage.xml
 htmlcov/
+*.cover
 
 # OS
 .DS_Store

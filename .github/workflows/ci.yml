@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main, develop]
 
+# Bỏ qua các job cũ nếu có push commit mới vào cùng PR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -21,6 +26,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
 
       - name: Install Ruff
         run: pip install ruff
@@ -42,6 +48,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
 
       - name: Install dependencies
         run: |
@@ -49,8 +56,8 @@ jobs:
           pip install -r requirements.txt
           pip install mypy types-python-jose types-python-dateutil
 
-      - name: Run mypy
-        run: mypy app/ --ignore-missing-imports --no-error-summary || true
+      - name: Run mypy (Fail if errors found)
+        run: mypy app/ --ignore-missing-imports --no-error-summary
 
   # ── 3. Security Audit ──────────────────────────────────────────
   security:
@@ -63,6 +70,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
 
       - name: Install pip-audit
         run: pip install pip-audit
@@ -70,8 +78,8 @@ jobs:
       - name: Install project dependencies
         run: pip install -r requirements.txt
 
-      - name: Run pip-audit
-        run: pip-audit -r requirements.txt || true
+      - name: Run pip-audit (Fail if vulnerabilities found)
+        run: pip-audit -r requirements.txt
 
   # ── 4. Unit & Integration Tests ────────────────────────────────
   test:
@@ -85,24 +93,16 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Cache pip packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-
+          cache: "pip"
 
       - name: Install dependencies
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt
+          pip install pytest-cov
 
       - name: Run tests with coverage
-        run: |
-          pip install pytest-cov
-          pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-report=xml
+        run: pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-report=xml
 
       - name: Upload coverage report
         if: always()
@@ -113,14 +113,29 @@ jobs:
 
   # ── 5. Docker Build Check ──────────────────────────────────────
   docker:
-    name: Docker Build
+    name: Docker Build Check
     runs-on: ubuntu-latest
     needs: [test]
+    # Chỉ chạy Docker khi có thay đổi liên quan Docker/Requirements, HOẶC push thẳng vào main/develop
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed')
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build Docker image
+      - name: Check files changes for Docker trigger
+        id: files_check
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            docker:
+              - 'Dockerfile'
+              - 'docker-compose.yml'
+              - '.dockerignore'
+              - 'requirements.txt'
+
+      - name: Build Docker image (Only if needed)
+        if: github.event_name == 'push' || steps.files_check.outputs.docker == 'true'
         run: docker build -t jsm-be:test .
 
       - name: Verify Docker image
+        if: github.event_name == 'push' || steps.files_check.outputs.docker == 'true'
         run: docker image inspect jsm-be:test > /dev/null
