@@ -9,14 +9,10 @@ Consistent response structure:
 }
 """
 
-from typing import Generic, TypeVar
-
 from pydantic import BaseModel, Field
 
-T = TypeVar("T")
 
-
-class SuccessResponse(BaseModel, Generic[T]):
+class SuccessResponse[T](BaseModel):
     """Standard success response wrapper."""
 
     success: bool = Field(default=True)
@@ -35,7 +31,7 @@ class PaginationMeta(BaseModel):
     has_previous: bool
 
 
-class PaginatedResponse(BaseModel, Generic[T]):
+class PaginatedResponse[T](BaseModel):
     """Standard paginated response wrapper."""
 
     success: bool = Field(default=True)

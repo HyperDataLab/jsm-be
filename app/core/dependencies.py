@@ -5,9 +5,7 @@ Module-specific dependencies should live in their own dependencies.py files.
 """
 
 from fastapi import Depends, Header
-from sqlalchemy.orm import Session
 
-from app.core.database import get_db
 from app.core.exceptions import UnauthorizedException
 from app.core.security import decode_token
 

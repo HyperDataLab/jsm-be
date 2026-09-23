@@ -3,6 +3,7 @@ FastAPI Application Entrypoint - System Journal Miner (Hyperdatalab).
 """
 
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 

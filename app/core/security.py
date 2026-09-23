@@ -2,8 +2,9 @@
 Security utilities for password hashing and JWT token management.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
+# pyrefly: ignore [missing-import]
 import bcrypt
 from jose import JWTError, jwt
 
@@ -37,9 +38,7 @@ def create_access_token(subject: str, extra_claims: dict | None = None) -> str:
         subject: The token subject (typically user ID).
         extra_claims: Additional claims to include in the token.
     """
-    expire = datetime.now(timezone.utc) + timedelta(
-        minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
-    )
+    expire = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {"sub": str(subject), "exp": expire, "type": "access"}
     if extra_claims:
         payload.update(extra_claims)
@@ -53,9 +52,7 @@ def create_refresh_token(subject: str) -> str:
     Args:
         subject: The token subject (typically user ID).
     """
-    expire = datetime.now(timezone.utc) + timedelta(
-        days=settings.REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    expire = datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
     payload = {"sub": str(subject), "exp": expire, "type": "refresh"}
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
@@ -68,9 +65,7 @@ def decode_token(token: str) -> dict | None:
         The token payload dict, or None if the token is invalid/expired.
     """
     try:
-        payload = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
-        )
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         return payload
     except JWTError:
         return None
