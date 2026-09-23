@@ -1,3 +1,4 @@
+from app.core.config import settings
 import uuid
 from datetime import datetime, timezone
 
@@ -32,7 +33,7 @@ class JobService:
         # Enqueue into RQ analysis_pipeline queue
         try:
             queue = get_pipeline_queue()
-            queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout="2h")
+            queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT)
             print(f"[JobService] Successfully enqueued job {job.id} to RQ analysis_pipeline")
         except Exception as e:
             print(f"[JobService] Redis/RQ unavailable, executing pipeline asynchronously or fallback: {e}")
@@ -113,7 +114,7 @@ class JobService:
         # Re-enqueue pipeline runner with 2h timeout
         try:
             queue = get_pipeline_queue()
-            queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout="2h")
+            queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT)
             print(f"[JobService] Successfully re-enqueued retry for job {job.id}")
         except Exception as e:
             print(f"[JobService] Enqueue retry error: {e}")

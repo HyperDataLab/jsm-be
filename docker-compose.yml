@@ -59,6 +59,7 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadminpassword}
       MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-jsm-articles}
+      MINIO_PREFIX: ${MINIO_PREFIX:-raw}
       MINIO_SECURE: ${MINIO_SECURE:-false}
       GROBID_URL: ${DOCKER_GROBID_URL:-http://grobid:8070}
       AUTO_CLEANUP_RAW_FILES: ${AUTO_CLEANUP_RAW_FILES:-false}
@@ -86,6 +87,7 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadminpassword}
       MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-jsm-articles}
+      MINIO_PREFIX: ${MINIO_PREFIX:-raw}
       MINIO_SECURE: ${MINIO_SECURE:-false}
       GROBID_URL: ${DOCKER_GROBID_URL:-http://grobid:8070}
       AUTO_CLEANUP_RAW_FILES: ${AUTO_CLEANUP_RAW_FILES:-false}

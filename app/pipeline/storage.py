@@ -6,7 +6,7 @@ from app.core.config import settings
 class StorageService:
     def __init__(self):
         self.endpoint = settings.MINIO_ENDPOINT
-        self.bucket = settings.MINIO_BUCKET_NAME
+        self.bucket = getattr(settings, "MINIO_BUCKET_NAME", "jsm-articles")
         self.use_minio = True
         self.local_root = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage", "raw")
         os.makedirs(self.local_root, exist_ok=True)

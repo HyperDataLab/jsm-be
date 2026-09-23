@@ -69,7 +69,7 @@ class HarvesterStage:
         if settings.OPENALEX_API_KEY:
             params_base["api_key"] = settings.OPENALEX_API_KEY
 
-        with httpx.Client(timeout=20.0) as client:
+        with httpx.Client(timeout=settings.OPENALEX_TIMEOUT) as client:
             while len(seen_dois) < target_count:
                 params = {**params_base, "page": page}
                 resp = client.get(url, params=params, headers=headers)

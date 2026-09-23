@@ -20,7 +20,7 @@ class GrobidClient:
             "consolidateCitations": "0",
         }
         
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx.AsyncClient(timeout=settings.GROBID_TIMEOUT) as client:
             resp = await client.post(url, files=files, data=data)
             resp.raise_for_status()
             return resp.text
@@ -36,7 +36,7 @@ class GrobidClient:
             "consolidateHeader": "1",
             "consolidateCitations": "0",
         }
-        with httpx.Client(timeout=120.0) as client:
+        with httpx.Client(timeout=settings.GROBID_TIMEOUT) as client:
             resp = client.post(url, files=files, data=data)
             resp.raise_for_status()
             return resp.text

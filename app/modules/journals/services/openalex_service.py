@@ -33,7 +33,7 @@ class OpenAlexService:
         else:
             params["sort"] = "works_count:desc"
 
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=settings.OPENALEX_TIMEOUT) as client:
             headers = {
                 "User-Agent": f"JSM-Backend/1.0 (mailto:{settings.OPENALEX_EMAIL})"
             }
