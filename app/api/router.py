@@ -10,12 +10,10 @@ Example:
 """
 
 from fastapi import APIRouter
+from app.modules.nlp.router import router as nlp_router
 
 api_v1_router = APIRouter()
 
 # ── Module Routers ───────────────────────────────────────────────
-# Example registration:
-# from app.modules.auth.router import router as auth_router
-# from app.modules.users.router import router as users_router
-# api_v1_router.include_router(auth_router)
-# api_v1_router.include_router(users_router)
+api_v1_router.include_router(nlp_router)
+
