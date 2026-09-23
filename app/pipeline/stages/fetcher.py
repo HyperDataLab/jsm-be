@@ -1,3 +1,4 @@
+from app.core.config import settings
 import hashlib
 import re
 import httpx
@@ -38,7 +39,7 @@ class FetcherStage:
             "Accept": "application/xml, application/pdf, text/xml, text/html, */*;q=0.8"
         }
 
-        with httpx.Client(timeout=30.0, follow_redirects=True) as client:
+        with httpx.Client(timeout=settings.HTTP_DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
             for article in articles:
                 if not article.oa_url:
                     article.status = ArticleStatus.FAILED
