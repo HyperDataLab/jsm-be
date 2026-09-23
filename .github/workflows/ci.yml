@@ -54,7 +54,7 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt
-          pip install mypy types-python-jose types-python-dateutil
+          pip install mypy types-pyjwt types-python-dateutil
 
       - name: Run mypy (Fail if errors found)
         run: mypy app/ --ignore-missing-imports --no-error-summary

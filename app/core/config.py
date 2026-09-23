@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
 
     # ── Database ─────────────────────────────────────────────────
-    DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/jsm_db"
+    DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:5432/jsm_db"
 
     # ── Security ─────────────────────────────────────────────────
     SECRET_KEY: str = "dev-secret-key-do-not-use-in-production"
