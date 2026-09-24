@@ -1,0 +1,145 @@
+{
+  "article_id": "art-sample-001",
+  "doi": "10.1109/TSE.2024.9998888",
+  "title": "Contextual Semantic Analysis for Automated Code Smell Detection in Microservices",
+  "journal_id": "ieee-tse",
+  "journal_name": "IEEE Transactions on Software Engineering",
+  "publication_year": 2024,
+  "authors": [
+    "Alice Johnson",
+    "Bob Williams",
+    "Charlie Brown"
+  ],
+  "sections": [
+    {
+      "type": "ABS",
+      "title": "Abstract",
+      "sentences": [
+        {
+          "sentence_id": "s_abs_01",
+          "text": "Automated code smell detection is essential for maintaining software quality in large-scale distributed architectures.",
+          "tokens": ["Automated", "code", "smell", "detection", "is", "essential", "for", "maintaining", "software", "quality", "in", "large-scale", "distributed", "architectures", "."]
+        },
+        {
+          "sentence_id": "s_abs_02",
+          "text": "In this paper, we propose a graph neural network approach that captures cross-service dependencies.",
+          "tokens": ["In", "this", "paper", ",", "we", "propose", "a", "graph", "neural", "network", "approach", "that", "captures", "cross-service", "dependencies", "."]
+        },
+        {
+          "sentence_id": "s_abs_03",
+          "text": "Empirical results demonstrate that our approach outperforms state-of-the-art baselines by 18.5% in macro F1-score.",
+          "tokens": ["Empirical", "results", "demonstrate", "that", "our", "approach", "outperforms", "state-of-the-art", "baselines", "by", "18.5%", "in", "macro", "F1-score", "."]
+        }
+      ]
+    },
+    {
+      "type": "INTRO",
+      "title": "1. Introduction",
+      "sentences": [
+        {
+          "sentence_id": "s_intro_01",
+          "text": "Modern enterprise applications increasingly adopt microservice architectures to achieve rapid scalability and fault isolation.",
+          "tokens": ["Modern", "enterprise", "applications", "increasingly", "adopt", "microservice", "architectures", "to", "achieve", "rapid", "scalability", "and", "fault", "isolation", "."]
+        },
+        {
+          "sentence_id": "s_intro_02",
+          "text": "However, architectural degradation and code smells across decentralized services remain poorly understood in the existing literature.",
+          "tokens": ["However", ",", "architectural", "degradation", "and", "code", "smells", "across", "decentralized", "services", "remain", "poorly", "understood", "in", "the", "existing", "literature", "."]
+        },
+        {
+          "sentence_id": "s_intro_03",
+          "text": "Current rule-based detection tools often fail to capture implicit runtime interactions and asynchronous message-passing dependencies.",
+          "tokens": ["Current", "rule-based", "detection", "tools", "often", "fail", "to", "capture", "implicit", "runtime", "interactions", "and", "asynchronous", "message-passing", "dependencies", "."]
+        },
+        {
+          "sentence_id": "s_intro_04",
+          "text": "To address these limitations, we argue that structural dependency graphs combined with deep representation learning provide an effective solution.",
+          "tokens": ["To", "address", "these", "limitations", ",", "we", "argue", "that", "structural", "dependency", "graphs", "combined", "with", "deep", "representation", "learning", "provide", "an", "effective", "solution", "."]
+        },
+        {
+          "sentence_id": "s_intro_05",
+          "text": "In this paper, we introduce MicroSmell, a novel framework designed to identify inter-service anomalies.",
+          "tokens": ["In", "this", "paper", ",", "we", "introduce", "MicroSmell", ",", "a", "novel", "framework", "designed", "to", "identify", "inter-service", "anomalies", "."]
+        },
+        {
+          "sentence_id": "s_intro_06",
+          "text": "Specifically, our contributions are threefold: first, we curate an extensive benchmark; second, we formalize the dependency graph; and third, we validate our model on 12 production microservice systems.",
+          "tokens": ["Specifically", ",", "our", "contributions", "are", "threefold", ":", "first", ",", "we", "curate", "an", "extensive", "benchmark", ";", "second", ",", "we", "formalize", "the", "dependency", "graph", ";", "and", "third", ",", "we", "validate", "our", "model", "on", "12", "production", "microservice", "systems", "."]
+        }
+      ]
+    },
+    {
+      "type": "METHOD",
+      "title": "2. Methodology",
+      "sentences": [
+        {
+          "sentence_id": "s_method_01",
+          "text": "The proposed architecture consists of three sequential modules: static parsing, graph construction, and contrastive node embedding.",
+          "tokens": ["The", "proposed", "architecture", "consists", "of", "three", "sequential", "modules", ":", "static", "parsing", ",", "graph", "construction", ",", "and", "contrastive", "node", "embedding", "."]
+        },
+        {
+          "sentence_id": "s_method_02",
+          "text": "Static analysis was performed on all repository commits using tree-sitter to extract Abstract Syntax Trees.",
+          "tokens": ["Static", "analysis", "was", "performed", "on", "all", "repository", "commits", "using", "tree-sitter", "to", "extract", "Abstract", "Syntax", "Trees", "."]
+        },
+        {
+          "sentence_id": "s_method_03",
+          "text": "It has been shown that incorporating control flow graphs significantly improves feature representation quality.",
+          "tokens": ["It", "has", "been", "shown", "that", "incorporating", "control", "flow", "graphs", "significantly", "improves", "feature", "representation", "quality", "."]
+        },
+        {
+          "sentence_id": "s_method_04",
+          "text": "We trained the embedding model using Adam optimizer with an initial learning rate of 0.001 and weight decay of 0.0001.",
+          "tokens": ["We", "trained", "the", "embedding", "model", "using", "Adam", "optimizer", "with", "an", "initial", "learning", "rate", "of", "0.001", "and", "weight", "decay", "of", "0.0001", "."]
+        }
+      ]
+    },
+    {
+      "type": "DISC",
+      "title": "3. Discussion",
+      "sentences": [
+        {
+          "sentence_id": "s_disc_01",
+          "text": "The quantitative results demonstrate that MicroSmell achieves substantial improvements across all evaluated metric dimensions.",
+          "tokens": ["The", "quantitative", "results", "demonstrate", "that", "MicroSmell", "achieves", "substantial", "improvements", "across", "all", "evaluated", "metric", "dimensions", "."]
+        },
+        {
+          "sentence_id": "s_disc_02",
+          "text": "This finding clearly suggests that cross-service telemetry signals contain valuable diagnostic indicators for code smell evolution.",
+          "tokens": ["This", "finding", "clearly", "suggests", "that", "cross-service", "telemetry", "signals", "contain", "valuable", "diagnostic", "indicators", "for", "code", "smell", "evolution", "."]
+        },
+        {
+          "sentence_id": "s_disc_03",
+          "text": "When compared with traditional monolithic detection tools, our framework demonstrates superior precision and recall.",
+          "tokens": ["When", "compared", "with", "traditional", "monolithic", "detection", "tools", ",", "our", "framework", "demonstrates", "superior", "precision", "and", "recall", "."]
+        },
+        {
+          "sentence_id": "s_disc_04",
+          "text": "Nevertheless, several potential threats to validity must be acknowledged.",
+          "tokens": ["Nevertheless", ",", "several", "potential", "threats", "to", "validity", "must", "be", "acknowledged", "."]
+        },
+        {
+          "sentence_id": "s_disc_05",
+          "text": "The current dataset is possibly biased toward Java-based microservices, which might restrict generalizability to other ecosystems.",
+          "tokens": ["The", "current", "dataset", "is", "possibly", "biased", "toward", "Java-based", "microservices", ",", "which", "might", "restrict", "generalizability", "to", "other", "ecosystems", "."]
+        }
+      ]
+    },
+    {
+      "type": "CONCL",
+      "title": "4. Conclusion",
+      "sentences": [
+        {
+          "sentence_id": "s_concl_01",
+          "text": "In this paper, we presented a comprehensive approach for code smell detection in distributed systems.",
+          "tokens": ["In", "this", "paper", ",", "we", "presented", "a", "comprehensive", "approach", "for", "code", "smell", "detection", "in", "distributed", "systems", "."]
+        },
+        {
+          "sentence_id": "s_concl_02",
+          "text": "Future work will investigate automated smell refactoring and continuous integration pipeline plugins.",
+          "tokens": ["Future", "work", "will", "investigate", "automated", "smell", "refactoring", "and", "continuous", "integration", "pipeline", "plugins", "."]
+        }
+      ]
+    }
+  ]
+}

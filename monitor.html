@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JSM Pipeline Monitor — 900 OA Dataset Seeder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0a0d14;
+      --surface-1: #111726;
+      --surface-2: #182238;
+      --surface-3: #202d4a;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-accent: rgba(99, 102, 241, 0.3);
+      --primary: #6366f1;
+      --primary-light: #818cf8;
+      --primary-glow: rgba(99, 102, 241, 0.25);
+      --emerald: #10b981;
+      --emerald-glow: rgba(16, 185, 129, 0.25);
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --cyan: #06b6d4;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-sub: #64748b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      background-image: 
+        radial-gradient(ellipse at 15% 0%, rgba(99, 102, 241, 0.15) 0%, transparent 50%),
+        radial-gradient(ellipse at 85% 10%, rgba(16, 185, 129, 0.12) 0%, transparent 45%),
+        linear-gradient(180deg, rgba(10, 13, 20, 0.7) 0%, #0a0d14 100%);
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100vh;
+      padding: 24px 32px 60px;
+    }
+
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 28px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .logo-badge {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #4f46e5, #06b6d4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 22px;
+      color: #fff;
+      box-shadow: 0 8px 24px rgba(79, 70, 229, 0.4);
+    }
+
+    .title-group h1 {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .version-tag {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 20px;
+      background: rgba(99, 102, 241, 0.15);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      color: var(--primary-light);
+      font-weight: 600;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .live-pulse {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      padding: 6px 14px;
+      border-radius: 30px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--emerald);
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      background: var(--emerald);
+      border-radius: 50%;
+      box-shadow: 0 0 10px var(--emerald);
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(0.9); opacity: 0.7; }
+      50% { transform: scale(1.2); opacity: 1; }
+      100% { transform: scale(0.9); opacity: 0.7; }
+    }
+
+    .btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      padding: 8px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover {
+      background: var(--surface-3);
+      border-color: rgba(255, 255, 255, 0.2);
+      transform: translateY(-1px);
+    }
+
+    /* Stat Cards */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-bottom: 32px;
+    }
+
+    .stat-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 22px;
+      position: relative;
+      overflow: hidden;
+      backdrop-filter: blur(12px);
+      transition: transform 0.2s, border-color 0.2s;
+    }
+
+    .stat-card:hover {
+      border-color: var(--border-accent);
+      transform: translateY(-2px);
+    }
+
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: var(--primary);
+    }
+
+    .stat-card.emerald::before { background: var(--emerald); }
+    .stat-card.amber::before { background: var(--amber); }
+    .stat-card.cyan::before { background: var(--cyan); }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .stat-value {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -1px;
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .stat-sub {
+      font-size: 13px;
+      color: var(--text-sub);
+      font-weight: 500;
+    }
+
+    .stat-meta {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Overall Progress Bar */
+    .overall-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      margin-bottom: 32px;
+    }
+
+    .overall-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .overall-title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .overall-percent {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--emerald);
+    }
+
+    .progress-bar-bg {
+      height: 12px;
+      background: var(--surface-3);
+      border-radius: 10px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #6366f1, #06b6d4, #10b981);
+      width: 0%;
+      border-radius: 10px;
+      transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+    }
+
+    .progress-bar-fill::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+      animation: shimmer 2s infinite;
+    }
+
+    @keyframes shimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+
+    /* Section Headers */
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .section-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+
+    /* Journals Grid */
+    .journals-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
+      margin-bottom: 36px;
+    }
+
+    .journal-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: all 0.2s;
+    }
+
+    .journal-card:hover {
+      border-color: rgba(99, 102, 241, 0.4);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .journal-card-top {
+      margin-bottom: 16px;
+    }
+
+    .journal-meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .journal-domain {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--primary-light);
+    }
+
+    .status-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+
+    .status-COMPLETED {
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: var(--emerald);
+    }
+
+    .status-RUNNING {
+      background: rgba(99, 102, 241, 0.15);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      color: var(--primary-light);
+      animation: pulse 1.8s infinite;
+    }
+
+    .status-PENDING, .status-QUEUED {
+      background: rgba(245, 158, 11, 0.15);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: var(--amber);
+    }
+
+    .status-IDLE, .status-NOT_STARTED {
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: var(--text-muted);
+    }
+
+    .status-FAILED {
+      background: rgba(244, 63, 94, 0.15);
+      border: 1px solid rgba(244, 63, 94, 0.3);
+      color: var(--rose);
+    }
+
+    .journal-title {
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: #fff;
+    }
+
+    .journal-issn {
+      font-size: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text-sub);
+    }
+
+    .journal-progress-block {
+      margin-top: 14px;
+    }
+
+    .progress-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+
+    .progress-val {
+      color: var(--text-main);
+    }
+
+    .progress-pct {
+      color: var(--emerald);
+    }
+
+    .j-bar-bg {
+      height: 8px;
+      background: var(--surface-3);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .j-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--primary), var(--emerald));
+      border-radius: 6px;
+      width: 0%;
+      transition: width 0.5s ease;
+    }
+
+    .stage-steps {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .step-pill {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      color: var(--text-sub);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .step-pill.active {
+      background: rgba(99, 102, 241, 0.2);
+      color: var(--primary-light);
+      border: 1px solid rgba(99, 102, 241, 0.4);
+    }
+
+    .step-pill.done {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--emerald);
+    }
+
+    /* Live Article Stream Table */
+    .stream-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 24px;
+      overflow: hidden;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+    }
+
+    td {
+      font-size: 13px;
+      padding: 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      color: var(--text-main);
+      vertical-align: middle;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .article-title-cell {
+      max-width: 480px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .article-doi {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--primary-light);
+      text-decoration: none;
+    }
+
+    .article-doi:hover {
+      text-decoration: underline;
+    }
+
+    .storage-path {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--text-sub);
+      background: rgba(255, 255, 255, 0.03);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .time-ago {
+      font-size: 11px;
+      color: var(--text-sub);
+    }
+
+    /* Empty state */
+    .empty-row {
+      text-align: center;
+      padding: 30px;
+      color: var(--text-sub);
+    }
+
+    footer {
+      margin-top: 40px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-sub);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header>
+      <div class="brand">
+        <div class="logo-badge">JSM</div>
+        <div class="title-group">
+          <h1>
+            Dataset Seeder & Pipeline Monitor
+            <span class="version-tag">NLP Model Training</span>
+          </h1>
+          <div class="subtitle">
+            Theo dõi tự động 900 bài báo thuần Open Access (5 Tạp chí) • MinIO Raw Storage • GROBID TEI-XML
+          </div>
+        </div>
+      </div>
+      <div class="header-controls">
+        <div class="live-pulse">
+          <div class="pulse-dot"></div>
+          <span>LIVE STREAM (3s)</span>
+        </div>
+        <button class="btn" id="btnRefresh" onclick="fetchStats()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+          Làm mới
+        </button>
+      </div>
+    </header>
+
+    <!-- Top Statistics Grid -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Mục tiêu Dataset</div>
+        <div class="stat-value">
+          900 <span class="stat-sub">bài báo</span>
+        </div>
+        <div class="stat-meta">
+          <span>5 tạp chí thuần Open Access (180 bài/tạp chí)</span>
+        </div>
+      </div>
+
+      <div class="stat-card emerald">
+        <div class="stat-label">Đã Chuẩn Hóa (PostgreSQL)</div>
+        <div class="stat-value" id="valNormalized">
+          0 <span class="stat-sub" id="valNormalizedPct">(0%)</span>
+        </div>
+        <div class="stat-meta">
+          <span>Sẵn sàng cho Member 3 (Style Miner)</span>
+        </div>
+      </div>
+
+      <div class="stat-card cyan">
+        <div class="stat-label">Tệp Thô Lưu Trữ (MinIO)</div>
+        <div class="stat-value" id="valMinio">
+          0 <span class="stat-sub" id="valMinioSize">(0 MB)</span>
+        </div>
+        <div class="stat-meta">
+          <span>Bảo lưu vĩnh viễn (no cleanup)</span>
+        </div>
+      </div>
+
+      <div class="stat-card amber">
+        <div class="stat-label">Hạ Tầng Trích Xuất</div>
+        <div class="stat-value" id="valInfrastructure">
+          GROBID <span class="stat-sub" id="valGrobidStatus">Kiểm tra...</span>
+        </div>
+        <div class="stat-meta">
+          <span>Docker Container • Cổng 8070</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Overall Progress Bar Card -->
+    <div class="overall-card">
+      <div class="overall-header">
+        <div class="overall-title">Tiến Độ Thu Thập Toàn Bộ 900 Bài Báo</div>
+        <div class="overall-percent" id="overallPct">0%</div>
+      </div>
+      <div class="progress-bar-bg">
+        <div class="progress-bar-fill" id="overallFill"></div>
+      </div>
+    </div>
+
+    <!-- 5 Journals Section -->
+    <div class="section-header">
+      <h2 class="section-title">Trạng Thái 5 Tạp Chí Thuần Open Access</h2>
+    </div>
+    <div class="journals-grid" id="journalsGrid">
+      <!-- Injected by JavaScript -->
+    </div>
+
+    <!-- Recent Articles Stream -->
+    <div class="section-header">
+      <h2 class="section-title">Nhật Ký Xử Lý Bài Báo Gần Đây (Live Pipeline Stream)</h2>
+    </div>
+    <div class="stream-card">
+      <table>
+        <thead>
+          <tr>
+            <th>Trạng Thái</th>
+            <th>Tiêu Đề Bài Báo</th>
+            <th>DOI</th>
+            <th>Tệp Lưu Trữ MinIO</th>
+            <th>Thời Gian</th>
+          </tr>
+        </thead>
+        <tbody id="articlesTableBody">
+          <tr>
+            <td colspan="5" class="empty-row">Đang tải dữ liệu xử lý...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Footer -->
+    <footer>
+      Journal Style Miner (JSM) • Hyperdatalab System Architecture • Tự động hóa Pipeline & Dataset Training
+    </footer>
+  </div>
+
+  <script>
+    // Config API host
+    const API_BASE = window.location.origin.includes('http') ? window.location.origin : 'http://localhost:8000';
+
+    async function fetchStats() {
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/monitor/stats`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderDashboard(data);
+      } catch (err) {
+        console.warn('Cannot fetch /api/v1/monitor/stats, trying fallback...', err);
+        fetchFallback();
+      }
+    }
+
+    async function fetchFallback() {
+      try {
+        // Fallback querying standard admin endpoints
+        const [jobsRes, journalsRes] = await Promise.all([
+          fetch(`${API_BASE}/api/v1/admin/analysis-jobs`),
+          fetch(`${API_BASE}/api/v1/admin/journals`)
+        ]);
+        const jobs = (await jobsRes.json()).data || [];
+        const journals = (await journalsRes.json()).data || [];
+        
+        let normalizedCount = 0;
+        jobs.forEach(j => {
+          if (j.status === 'COMPLETED' && j.progress === 100) {
+            normalizedCount += 180;
+          }
+        });
+
+        renderFallback(jobs, journals, normalizedCount);
+      } catch (e) {
+        console.error('All fetch failed:', e);
+      }
+    }
+
+    function renderDashboard(data) {
+      const summary = data.summary || {};
+      const journals = data.journals || [];
+      const articles = data.recent_articles || [];
+
+      // Stat cards
+      const norm = summary.total_normalized || 0;
+      const target = summary.total_target || 900;
+      const pct = Math.min(100, Math.round((norm / target) * 100));
+
+      document.getElementById('valNormalized').innerHTML = `${norm} <span class="stat-sub">(${pct}%)</span>`;
+      document.getElementById('valMinio').innerHTML = `${summary.minio_raw_files || 0} <span class="stat-sub">(${summary.minio_size_mb || 0} MB)</span>`;
+      
+      const grobidEl = document.getElementById('valGrobidStatus');
+      if (summary.grobid_alive) {
+        grobidEl.innerHTML = '<span style="color: var(--emerald); font-weight:700;">● Online</span>';
+      } else {
+        grobidEl.innerHTML = '<span style="color: var(--rose); font-weight:700;">○ Offline</span>';
+      }
+
+      // Overall Progress Bar
+      document.getElementById('overallPct').innerText = `${pct}% (${norm} / ${target} bài)`;
+      document.getElementById('overallFill').style.width = `${pct}%`;
+
+      // Render Journals Grid
+      renderJournals(journals);
+
+      // Render Articles Stream
+      renderArticles(articles);
+    }
+
+    function renderJournals(journals) {
+      const container = document.getElementById('journalsGrid');
+      if (!journals || journals.length === 0) {
+        container.innerHTML = '<div style="color: var(--text-sub)">Chưa có dữ liệu tạp chí.</div>';
+        return;
+      }
+
+      container.innerHTML = journals.map(j => {
+        const jNorm = j.normalized || 0;
+        const jTarget = j.target || 180;
+        const jPct = Math.min(100, Math.round((jNorm / jTarget) * 100));
+        const status = j.status || 'IDLE';
+        const step = j.current_step || 'QUEUED';
+
+        const steps = ['HARVEST', 'FETCH', 'PARSE', 'NORMALIZE', 'DONE'];
+        const stepMap = {
+          'HARVESTER': 0,
+          'FETCHER': 1,
+          'PARSER': 2,
+          'NORMALIZER': 3,
+          'COMPLETED': 4
+        };
+        const currentIdx = stepMap[step] !== undefined ? stepMap[step] : (status === 'COMPLETED' ? 4 : -1);
+
+        const stepPills = steps.map((s, idx) => {
+          let cls = 'step-pill';
+          if (idx < currentIdx || status === 'COMPLETED') cls += ' done';
+          else if (idx === currentIdx && status === 'RUNNING') cls += ' active';
+          return `<span class="${cls}">${s}</span>`;
+        }).join('');
+
+        return `
+          <div class="journal-card">
+            <div class="journal-card-top">
+              <div class="journal-meta-row">
+                <span class="journal-domain">${escapeHtml(j.domain || 'OPEN ACCESS')}</span>
+                <span class="status-badge status-${status}">${status}</span>
+              </div>
+              <div class="journal-title">${escapeHtml(j.title)}</div>
+              <div class="journal-issn">ISSN: ${escapeHtml(j.issn_l || 'N/A')}</div>
+            </div>
+
+            <div class="journal-progress-block">
+              <div class="progress-labels">
+                <span class="progress-val">${jNorm} / ${jTarget} bài</span>
+                <span class="progress-pct">${jPct}%</span>
+              </div>
+              <div class="j-bar-bg">
+                <div class="j-bar-fill" style="width: ${jPct}%"></div>
+              </div>
+              <div class="stage-steps">
+                ${stepPills}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderArticles(articles) {
+      const tbody = document.getElementById('articlesTableBody');
+      if (!articles || articles.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-row">Chưa có bài báo nào được xử lý gần đây.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = articles.map(a => {
+        const cleanDoi = (a.doi || '').replace('https://doi.org/', '');
+        const timeStr = a.updated_at ? new Date(a.updated_at).toLocaleTimeString() : 'Vừa xong';
+        const path = a.raw_storage_path ? escapeHtml(a.raw_storage_path) : (a.error_message ? `<span style="color:var(--rose)">${escapeHtml(a.error_message.slice(0, 45))}...</span>` : '—');
+
+        return `
+          <tr>
+            <td><span class="status-badge status-${a.status}">${a.status}</span></td>
+            <td class="article-title-cell" title="${escapeHtml(a.title)}">${escapeHtml(a.title)}</td>
+            <td><a href="${a.doi}" target="_blank" class="article-doi">${escapeHtml(cleanDoi)}</a></td>
+            <td><span class="storage-path">${path}</span></td>
+            <td class="time-ago">${timeStr}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // Auto-refresh loop every 3 seconds
+    fetchStats();
+    setInterval(fetchStats, 3000);
+  </script>
+</body>
+</html>

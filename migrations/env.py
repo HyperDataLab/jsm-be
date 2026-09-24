@@ -14,7 +14,7 @@ from app.core.database import Base
 # Import all models here so Alembic can discover them:
 # Example:
 # import app.modules.users.models  # noqa
-# import app.modules.journals.models  # noqa
+import app.modules.journals.models  # noqa
 # import app.modules.publications.models  # noqa
 
 # Alembic Config object
