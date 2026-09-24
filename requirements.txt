@@ -35,3 +35,4 @@ nltk>=3.9.1
 # NLP & Data Science (Member 3)
 numpy>=1.26.0
 scipy>=1.11.0
+spacy>=3.7.0
