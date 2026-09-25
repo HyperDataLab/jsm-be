@@ -23,3 +23,18 @@ pytest-asyncio>=0.24.0
 # Utilities
 python-dateutil>=2.9.0
 email-validator>=2.2.0
+
+# Pipeline & Queue (Member 2)
+redis>=5.0.0
+rq>=1.16.2
+minio>=7.2.7
+beautifulsoup4>=4.12.3
+lxml>=5.3.0
+nltk>=3.9.1
+
+# NLP & Data Science (Member 3)
+numpy>=1.26.0
+scipy>=1.11.0
+spacy>=3.7.0
+scikit-learn>=1.5.0
+joblib>=1.4.0

@@ -4,6 +4,7 @@ Pytest configuration and shared fixtures for testing.
 
 from collections.abc import Generator
 
+# pyrefly: ignore [missing-import]
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine

@@ -1,0 +1,111 @@
+{
+  "model_version": "final_candidate_v1",
+  "model_type": "LogisticRegression",
+  "feature_type": "Character TF-IDF",
+  "analyzer": "char",
+  "ngram_range": [
+    3,
+    5
+  ],
+  "min_df": 2,
+  "sublinear_tf": true,
+  "class_weight": "balanced",
+  "C": 1.0,
+  "solver": "lbfgs",
+  "max_iter": 2000,
+  "random_state": 42,
+  "training_samples": 2472,
+  "original_train_samples": 2034,
+  "original_validation_samples": 438,
+  "reserved_test_samples": 435,
+  "num_classes": 11,
+  "classes": [
+    "BACKGROUND",
+    "COMPARISON",
+    "CONCLUSION",
+    "CONTRIBUTION",
+    "GAP",
+    "INTERPRETATION",
+    "LIMITATION",
+    "METHOD",
+    "OTHER",
+    "PURPOSE",
+    "RESULT"
+  ],
+  "class_distribution": [
+    {
+      "class": "BACKGROUND",
+      "count": 1715,
+      "percentage": 25.51
+    },
+    {
+      "class": "COMPARISON",
+      "count": 115,
+      "percentage": 1.71
+    },
+    {
+      "class": "CONCLUSION",
+      "count": 315,
+      "percentage": 4.69
+    },
+    {
+      "class": "CONTRIBUTION",
+      "count": 180,
+      "percentage": 2.68
+    },
+    {
+      "class": "GAP",
+      "count": 429,
+      "percentage": 6.38
+    },
+    {
+      "class": "INTERPRETATION",
+      "count": 386,
+      "percentage": 5.74
+    },
+    {
+      "class": "LIMITATION",
+      "count": 187,
+      "percentage": 2.78
+    },
+    {
+      "class": "METHOD",
+      "count": 1673,
+      "percentage": 24.88
+    },
+    {
+      "class": "OTHER",
+      "count": 28,
+      "percentage": 0.42
+    },
+    {
+      "class": "PURPOSE",
+      "count": 287,
+      "percentage": 4.27
+    },
+    {
+      "class": "RESULT",
+      "count": 1408,
+      "percentage": 20.94
+    }
+  ],
+  "vocabulary_size": 101434,
+  "source_candidate": "V2",
+  "source_configuration": "LR_Char_3_5_C1.0",
+  "selection_metric": "validation_macro_f1",
+  "selection_score": 0.418,
+  "test_used_for_training": false,
+  "external_test_required": true,
+  "training_time_seconds": 9.19,
+  "artifact_sizes_bytes": {
+    "classifier": 8927231,
+    "vectorizer": 1948539,
+    "label_encoder": 943
+  },
+  "artifacts": {
+    "classifier": "E:\\Project SWP\\JournalPublicationTrend\\tool\\AI_Model\\12_final_model\\output\\model\\classifier_final.joblib",
+    "vectorizer": "E:\\Project SWP\\JournalPublicationTrend\\tool\\AI_Model\\12_final_model\\output\\model\\tfidf_vectorizer_final.joblib",
+    "label_encoder": "E:\\Project SWP\\JournalPublicationTrend\\tool\\AI_Model\\12_final_model\\output\\model\\label_encoder_final.joblib"
+  },
+  "training_timestamp": "2026-09-25T05:34:27.834653+00:00"
+}
