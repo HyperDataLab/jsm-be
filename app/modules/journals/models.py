@@ -40,6 +40,7 @@ class Journal(Base):
     homepage_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     works_count: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
     cited_by_count: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
+    field: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)

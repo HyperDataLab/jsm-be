@@ -29,6 +29,7 @@ class JournalService:
             homepage_url=req.homepage_url,
             works_count=req.works_count,
             cited_by_count=req.cited_by_count,
+            field=req.field,
         )
         db.add(journal)
         db.commit()

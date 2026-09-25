@@ -22,6 +22,7 @@ class OpenAlexJournalItem(BaseModel):
     homepage_url: str | None = None
     works_count: int = 0
     cited_by_count: int = 0
+    field: str | None = None
 
     # Local DB status fields
     analysis_status: AnalysisStatus = AnalysisStatus.NOT_ANALYZED
@@ -50,6 +51,7 @@ class JournalImportRequest(BaseModel):
     homepage_url: str | None = None
     works_count: int = 0
     cited_by_count: int = 0
+    field: str | None = None
 
 
 class JournalResponse(BaseModel):
@@ -64,6 +66,7 @@ class JournalResponse(BaseModel):
     homepage_url: str | None = None
     works_count: int | None = 0
     cited_by_count: int | None = 0
+    field: str | None = None
     created_at: datetime
     updated_at: datetime
 
