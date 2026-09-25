@@ -154,4 +154,3 @@ def test_runner_cancellation():
         result = run_pipeline_for_job(str(job_id))
 
     assert result["status"] == "CANCELLED"
-
