@@ -83,138 +83,192 @@ class FetcherStage:
         return None
 
     @classmethod
-    def run(cls, db: Session, job: AnalysisJob) -> int:
-        stmt = select(JobArticle).where(
-            JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.HARVESTED
-        )
-        articles = list(db.scalars(stmt).all())
-        fetched_count = 0
+    def _fetch_single_article(cls, article_info: dict, headers: dict) -> dict:
+        article_id = article_info["id"]
+        doi = article_info["doi"]
+        oa_url = article_info.get("oa_url")
+        journal_id = article_info["journal_id"]
+
+        with httpx.Client(timeout=settings.HTTP_DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
+            xml_bytes: bytes | None = None
+            resp: httpx.Response | None = None
+
+            if not oa_url:
+                epmc_xml = cls._try_europe_pmc(client, doi)
+                if not epmc_xml:
+                    return {
+                        "id": article_id,
+                        "status": ArticleStatus.FAILED,
+                        "error_message": "No Open Access full-text URL available",
+                    }
+                else:
+                    xml_bytes = epmc_xml
+
+            try:
+                if not xml_bytes and oa_url:
+                    target_url = cls._resolve_download_url(oa_url, doi)
+                    resp = client.get(target_url, headers=headers)
+
+                    # Check if landing page HTML was returned
+                    content_type = resp.headers.get("content-type", "").lower()
+                    if "html" in content_type and not (
+                        resp.content[:100].strip().startswith(b"<?xml")
+                        or b"<article" in resp.content[:200]
+                    ):
+                        soup = BeautifulSoup(resp.text, "html.parser")
+                        xml_meta = soup.find("meta", attrs={"name": "citation_xml_url"})
+                        pdf_meta = soup.find("meta", attrs={"name": "citation_pdf_url"})
+
+                        if xml_meta and xml_meta.get("content"):
+                            resp = client.get(str(xml_meta["content"]), headers=headers)
+                        elif pdf_meta and pdf_meta.get("content"):
+                            resp = client.get(str(pdf_meta["content"]), headers=headers)
+
+                    is_bot = cls._is_bot_interstitial(resp)
+                    if resp.status_code != 200 or len(resp.content) < 500 or is_bot:
+                        epmc_xml = cls._try_europe_pmc(client, doi)
+                        if epmc_xml:
+                            xml_bytes = epmc_xml
+                        else:
+                            err_prefix = (
+                                "Bot interstitial / challenge page"
+                                if is_bot
+                                else f"HTTP {resp.status_code}"
+                            )
+                            return {
+                                "id": article_id,
+                                "status": ArticleStatus.FAILED,
+                                "error_message": f"{err_prefix}: Unable to download full text content",
+                            }
+
+                    if not xml_bytes and resp:
+                        content_type = resp.headers.get("content-type", "").lower()
+                        is_xml = (
+                            "xml" in content_type
+                            or resp.content[:100].strip().startswith(b"<?xml")
+                            or b"<article" in resp.content[:200]
+                            or b"<TEI" in resp.content[:200]
+                        )
+                        is_pdf = resp.content.startswith(b"%PDF") or "pdf" in content_type
+
+                        if is_xml:
+                            xml_bytes = resp.content
+                        elif is_pdf:
+                            try:
+                                tei_xml_text = grobid_client.parse_pdf_sync(resp.content)
+                                xml_bytes = tei_xml_text.encode("utf-8")
+                            except Exception as ge:
+                                epmc_xml = cls._try_europe_pmc(client, doi)
+                                if epmc_xml:
+                                    xml_bytes = epmc_xml
+                                else:
+                                    return {
+                                        "id": article_id,
+                                        "status": ArticleStatus.FAILED,
+                                        "error_message": f"GROBID PDF-to-XML conversion error: {str(ge)}",
+                                    }
+                        else:
+                            epmc_xml = cls._try_europe_pmc(client, doi)
+                            if epmc_xml:
+                                xml_bytes = epmc_xml
+                            else:
+                                return {
+                                    "id": article_id,
+                                    "status": ArticleStatus.FAILED,
+                                    "error_message": f"Unsupported content format: {content_type[:50]}",
+                                }
+
+                if not xml_bytes:
+                    return {
+                        "id": article_id,
+                        "status": ArticleStatus.FAILED,
+                        "error_message": "Empty or unresolved full text content",
+                    }
+
+                checksum = hashlib.sha256(xml_bytes).hexdigest()
+                doi_slug = cls._clean_doi_for_filename(doi)
+                object_name = f"raw/{journal_id}/{doi_slug}.xml"
+
+                storage_service.upload_bytes(
+                    object_name, xml_bytes, content_type="application/xml"
+                )
+
+                return {
+                    "id": article_id,
+                    "status": ArticleStatus.FETCHED,
+                    "raw_storage_path": object_name,
+                    "checksum": checksum,
+                    "error_message": None,
+                }
+            except Exception as e:
+                return {
+                    "id": article_id,
+                    "status": ArticleStatus.FAILED,
+                    "error_message": f"Network/Download error: {str(e)}",
+                }
+
+    @classmethod
+    def run(
+        cls,
+        db: Session,
+        job: AnalysisJob,
+        articles: list[JobArticle] | None = None,
+        max_workers: int = 5,
+    ) -> int:
+        if articles is None:
+            stmt = select(JobArticle).where(
+                JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.HARVESTED
+            )
+            target_articles = list(db.scalars(stmt).all())
+        else:
+            target_articles = [a for a in articles if a.status == ArticleStatus.HARVESTED]
+
+        if not target_articles:
+            return 0
 
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "application/xml, application/pdf, text/xml, text/html, */*;q=0.8",
         }
 
-        with httpx.Client(timeout=settings.HTTP_DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
-            for article in articles:
-                xml_bytes: bytes | None = None
-                resp: httpx.Response | None = None
+        articles_map = {str(a.id): a for a in target_articles}
+        tasks = [
+            {
+                "id": str(a.id),
+                "doi": a.doi,
+                "oa_url": a.oa_url,
+                "journal_id": str(a.journal_id),
+            }
+            for a in target_articles
+        ]
 
-                if not article.oa_url:
-                    # Check Europe PMC before failing
-                    epmc_xml = cls._try_europe_pmc(client, article.doi)
-                    if not epmc_xml:
-                        article.status = ArticleStatus.FAILED
-                        article.error_message = "No Open Access full-text URL available"
-                        db.commit()
-                        continue
-                    else:
-                        xml_bytes = epmc_xml
+        fetched_count = 0
+        concurrency = min(max_workers, len(tasks))
 
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        with ThreadPoolExecutor(max_workers=concurrency) as executor:
+            futures = {
+                executor.submit(cls._fetch_single_article, task, headers): task["id"]
+                for task in tasks
+            }
+            for future in as_completed(futures):
                 try:
-                    if not xml_bytes and article.oa_url:
-                        target_url = cls._resolve_download_url(article.oa_url, article.doi)
-                        resp = client.get(target_url, headers=headers)
+                    result = future.result()
+                    art = articles_map.get(result["id"])
+                    if art:
+                        art.status = result["status"]
+                        art.raw_storage_path = result.get("raw_storage_path")
+                        art.checksum = result.get("checksum")
+                        art.error_message = result.get("error_message")
+                        if result["status"] == ArticleStatus.FETCHED:
+                            fetched_count += 1
+                except Exception as exc:
+                    art_id = futures[future]
+                    art = articles_map.get(art_id)
+                    if art:
+                        art.status = ArticleStatus.FAILED
+                        art.error_message = f"Worker thread exception: {exc}"
 
-                        # Check if landing page HTML was returned
-                        content_type = resp.headers.get("content-type", "").lower()
-                        if "html" in content_type and not (
-                            resp.content[:100].strip().startswith(b"<?xml")
-                            or b"<article" in resp.content[:200]
-                        ):
-                            # Extract citation_pdf_url or citation_xml_url from meta tags
-                            soup = BeautifulSoup(resp.text, "html.parser")
-                            xml_meta = soup.find("meta", attrs={"name": "citation_xml_url"})
-                            pdf_meta = soup.find("meta", attrs={"name": "citation_pdf_url"})
-
-                            if xml_meta and xml_meta.get("content"):
-                                resp = client.get(str(xml_meta["content"]), headers=headers)
-                            elif pdf_meta and pdf_meta.get("content"):
-                                resp = client.get(str(pdf_meta["content"]), headers=headers)
-
-                        is_bot = cls._is_bot_interstitial(resp)
-                        if resp.status_code != 200 or len(resp.content) < 500 or is_bot:
-                            # Try Europe PMC fallback on 403, bot page, or non-200
-                            epmc_xml = cls._try_europe_pmc(client, article.doi)
-                            if epmc_xml:
-                                xml_bytes = epmc_xml
-                            else:
-                                article.status = ArticleStatus.FAILED
-                                err_prefix = (
-                                    "Bot interstitial / challenge page"
-                                    if is_bot
-                                    else f"HTTP {resp.status_code}"
-                                )
-                                article.error_message = (
-                                    f"{err_prefix}: Unable to download full text content"
-                                )
-                                db.commit()
-                                continue
-
-                        # If still no xml_bytes from Europe PMC fallback, detect from HTTP response
-                        if not xml_bytes and resp:
-                            content_type = resp.headers.get("content-type", "").lower()
-                            is_xml = (
-                                "xml" in content_type
-                                or resp.content[:100].strip().startswith(b"<?xml")
-                                or b"<article" in resp.content[:200]
-                                or b"<TEI" in resp.content[:200]
-                            )
-                            is_pdf = resp.content.startswith(b"%PDF") or "pdf" in content_type
-
-                            if is_xml:
-                                xml_bytes = resp.content
-                            elif is_pdf:
-                                # PDF -> TEI-XML via GROBID
-                                try:
-                                    tei_xml_text = grobid_client.parse_pdf_sync(resp.content)
-                                    xml_bytes = tei_xml_text.encode("utf-8")
-                                except Exception as ge:
-                                    # Try Europe PMC as second fallback if GROBID conversion fails
-                                    epmc_xml = cls._try_europe_pmc(client, article.doi)
-                                    if epmc_xml:
-                                        xml_bytes = epmc_xml
-                                    else:
-                                        article.status = ArticleStatus.FAILED
-                                        article.error_message = (
-                                            f"GROBID PDF-to-XML conversion error: {str(ge)}"
-                                        )
-                                        db.commit()
-                                        continue
-                            else:
-                                # Try Europe PMC before failing unsupported content
-                                epmc_xml = cls._try_europe_pmc(client, article.doi)
-                                if epmc_xml:
-                                    xml_bytes = epmc_xml
-                                else:
-                                    article.status = ArticleStatus.FAILED
-                                    article.error_message = (
-                                        f"Unsupported content format: {content_type[:50]}"
-                                    )
-                                    db.commit()
-                                    continue
-
-                    if not xml_bytes:
-                        continue
-
-                    # Checksum & storage (ONLY XML!)
-                    checksum = hashlib.sha256(xml_bytes).hexdigest()
-                    doi_slug = cls._clean_doi_for_filename(article.doi)
-                    object_name = f"raw/{article.journal_id}/{doi_slug}.xml"
-
-                    storage_service.upload_bytes(
-                        object_name, xml_bytes, content_type="application/xml"
-                    )
-
-                    article.status = ArticleStatus.FETCHED
-                    article.raw_storage_path = object_name
-                    article.checksum = checksum
-                    article.error_message = None
-                    fetched_count += 1
-                except Exception as e:
-                    article.status = ArticleStatus.FAILED
-                    article.error_message = f"Network/Download error: {str(e)}"
-
-                db.commit()
-
+        db.commit()
         return fetched_count

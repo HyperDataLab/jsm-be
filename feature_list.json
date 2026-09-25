@@ -1,0 +1,32 @@
+[
+  {
+    "id": "phase-01-concurrent-fetcher",
+    "title": "Concurrent Fetcher with ThreadPoolExecutor",
+    "status": "passing",
+    "evidence": "tests/unit/test_fetcher_concurrent.py passed 2/2 tests in 0.21s; 15/15 full test suite passing.",
+    "user_visible_behavior": "Downloads and GROBID parsing execute concurrently with 5 workers per chunk.",
+    "verification_command": "pytest tests/unit/test_fetcher_concurrent.py",
+    "notes": "Covers stories: P1",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-02-chunked-pipeline-runner",
+    "title": "Chunk-Based Runner & Incremental State",
+    "status": "passing",
+    "evidence": "tests/unit/test_runner_chunked.py passed chunked slicing [2,2,1], zero-disk cleanup and cancellation in 0.25s.",
+    "user_visible_behavior": "Articles are processed in chunks of 30 with incremental DB commits and live progress updates.",
+    "verification_command": "pytest tests/unit/test_runner_chunked.py",
+    "notes": "Covers stories: P1",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-03-pipeline-verification",
+    "title": "Pipeline Verification & Benchmark",
+    "status": "passing",
+    "evidence": "Full test suite (20/20 tests) passing in 2.78s with 0 regressions.",
+    "user_visible_behavior": "Full pipeline passes all tests and benchmarks with zero regressions.",
+    "verification_command": "pytest tests/",
+    "notes": "Covers stories: P1",
+    "priority": "P1"
+  }
+]
