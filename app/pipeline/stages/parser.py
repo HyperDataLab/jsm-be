@@ -73,14 +73,23 @@ class ParserStage:
         return sections
 
     @classmethod
-    def run(cls, db: Session, job: AnalysisJob) -> int:
-        stmt = select(JobArticle).where(
-            JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.FETCHED
-        )
-        articles = list(db.scalars(stmt).all())
+    def run(
+        cls,
+        db: Session,
+        job: AnalysisJob,
+        articles: list[JobArticle] | None = None,
+    ) -> int:
+        if articles is None:
+            stmt = select(JobArticle).where(
+                JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.FETCHED
+            )
+            target_articles = list(db.scalars(stmt).all())
+        else:
+            target_articles = [a for a in articles if a.status == ArticleStatus.FETCHED]
+
         parsed_count = 0
 
-        for article in articles:
+        for article in target_articles:
             if not article.raw_storage_path:
                 article.status = ArticleStatus.FAILED
                 article.error_message = "Missing storage path"

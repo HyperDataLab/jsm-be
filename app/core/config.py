@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     # ── 10. Pipeline Execution & Network Tuning ───────────────────
     HTTP_DOWNLOAD_TIMEOUT: float = 30.0
     RQ_JOB_TIMEOUT: str = "2h"
+    PIPELINE_CHUNK_SIZE: int = 30
+    PIPELINE_CONCURRENCY: int = 5
 
     # ── 11. Database Management UI (pgAdmin 4) ────────────────────
     PGADMIN_PORT: int = 5050

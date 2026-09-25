@@ -52,14 +52,23 @@ class NormalizerStage:
             return sentence.split()
 
     @classmethod
-    def run(cls, db: Session, job: AnalysisJob) -> int:
-        stmt = select(JobArticle).where(
-            JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.PARSED
-        )
-        articles = list(db.scalars(stmt).all())
+    def run(
+        cls,
+        db: Session,
+        job: AnalysisJob,
+        articles: list[JobArticle] | None = None,
+    ) -> int:
+        if articles is None:
+            stmt = select(JobArticle).where(
+                JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.PARSED
+            )
+            target_articles = list(db.scalars(stmt).all())
+        else:
+            target_articles = [a for a in articles if a.status == ArticleStatus.PARSED]
+
         normalized_count = 0
 
-        for article in articles:
+        for article in target_articles:
             parsed = article.parsed_data or {}
             raw_sections = parsed.get("sections", [])
             normalized_sections = []
