@@ -22,7 +22,7 @@ services:
       - redis_data:/data
 
   minio:
-    image: quay.io/minio/minio:latest
+    image: elestio/minio:latest
     container_name: jsm_minio
     restart: unless-stopped
     mem_limit: 256m
