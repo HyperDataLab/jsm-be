@@ -107,6 +107,15 @@ class JournalConfigurationResponse(BaseModel):
 
 
 # ── Analysis Job Schemas ─────────────────────────────────────────
+class JobMetricsResponse(BaseModel):
+    total_articles: int = 0
+    harvested: int = 0
+    fetched: int = 0
+    parsed: int = 0
+    normalized: int = 0
+    failed: int = 0
+
+
 class AnalysisJobResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -122,15 +131,7 @@ class AnalysisJobResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     journal: JournalResponse | None = None
-
-
-class JobMetricsResponse(BaseModel):
-    total_articles: int = 0
-    harvested: int = 0
-    fetched: int = 0
-    parsed: int = 0
-    normalized: int = 0
-    failed: int = 0
+    metrics: JobMetricsResponse | None = None
 
 
 class JobArticleResponse(BaseModel):
