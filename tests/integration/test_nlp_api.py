@@ -21,19 +21,44 @@ def _create_sample_article(article_id: str = "art-001") -> dict:
                     {
                         "sentence_id": "s001",
                         "text": "Software maintenance accounts for the majority of overall software lifecycle costs.",
-                        "tokens": ["Software", "maintenance", "accounts", "for", "the", "majority", "costs"]
+                        "tokens": [
+                            "Software",
+                            "maintenance",
+                            "accounts",
+                            "for",
+                            "the",
+                            "majority",
+                            "costs",
+                        ],
                     },
                     {
                         "sentence_id": "s002",
                         "text": "However, existing static analysis tools frequently fail to identify complex architectural smells.",
-                        "tokens": ["However", "existing", "tools", "fail", "to", "identify", "smells"]
+                        "tokens": [
+                            "However",
+                            "existing",
+                            "tools",
+                            "fail",
+                            "to",
+                            "identify",
+                            "smells",
+                        ],
                     },
                     {
                         "sentence_id": "s003",
                         "text": "In this paper, we propose a graph neural network approach to automate smell refactoring.",
-                        "tokens": ["In", "this", "paper", "we", "propose", "a", "graph", "approach"]
-                    }
-                ]
+                        "tokens": [
+                            "In",
+                            "this",
+                            "paper",
+                            "we",
+                            "propose",
+                            "a",
+                            "graph",
+                            "approach",
+                        ],
+                    },
+                ],
             },
             {
                 "type": "DISC",
@@ -43,16 +68,31 @@ def _create_sample_article(article_id: str = "art-001") -> dict:
                     {
                         "sentence_id": "s004",
                         "text": "Our empirical evaluation clearly indicates that precision surpasses traditional baselines by 12 percent.",
-                        "tokens": ["Our", "evaluation", "indicates", "precision", "surpasses", "baselines"]
+                        "tokens": [
+                            "Our",
+                            "evaluation",
+                            "indicates",
+                            "precision",
+                            "surpasses",
+                            "baselines",
+                        ],
                     },
                     {
                         "sentence_id": "s005",
                         "text": "One primary limitation of our study is the restriction to open source Java repositories.",
-                        "tokens": ["One", "primary", "limitation", "is", "restriction", "to", "Java"]
-                    }
-                ]
-            }
-        ]
+                        "tokens": [
+                            "One",
+                            "primary",
+                            "limitation",
+                            "is",
+                            "restriction",
+                            "to",
+                            "Java",
+                        ],
+                    },
+                ],
+            },
+        ],
     }
 
 
@@ -76,10 +116,7 @@ def test_build_profile_api(client: TestClient):
     payload = {
         "journal_id": "ieee-tse",
         "journal_name": "IEEE Transactions on Software Engineering",
-        "articles": [
-            _create_sample_article("art-001"),
-            _create_sample_article("art-002")
-        ]
+        "articles": [_create_sample_article("art-001"), _create_sample_article("art-002")],
     }
     response = client.post("/api/v1/nlp/build-profile", json=payload)
     assert response.status_code == 200
@@ -91,9 +128,6 @@ def test_build_profile_api(client: TestClient):
 
 
 def test_build_profile_empty_articles(client: TestClient):
-    payload = {
-        "journal_id": "ieee-tse",
-        "articles": []
-    }
+    payload = {"journal_id": "ieee-tse", "articles": []}
     response = client.post("/api/v1/nlp/build-profile", json=payload)
     assert response.status_code == 400

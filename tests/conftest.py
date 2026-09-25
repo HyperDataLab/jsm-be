@@ -8,19 +8,20 @@ from collections.abc import Generator
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.database import Base, get_db
+from app.main import create_app
+
 
 # Map PostgreSQL JSONB to SQLite JSON for test suite
 @compiles(JSONB, "sqlite")
 def compile_jsonb_sqlite(type_, compiler, **kw):
     return "JSON"
 
-
-from app.core.database import Base, get_db
-from app.main import create_app
 
 # In-memory SQLite for fast testing
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"

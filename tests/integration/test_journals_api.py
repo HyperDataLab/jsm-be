@@ -2,6 +2,7 @@
 
 import uuid
 from unittest.mock import patch
+
 from fastapi.testclient import TestClient
 
 
@@ -28,7 +29,7 @@ def test_journal_crud_and_job_lifecycle(client: TestClient):
         "issns": ["0098-5589", "1939-3520"],
         "publisher": "IEEE",
         "works_count": 4500,
-        "cited_by_count": 95000
+        "cited_by_count": 95000,
     }
     res_import = client.post("/api/v1/admin/journals/import", json=import_payload)
     assert res_import.status_code == 201
@@ -54,7 +55,7 @@ def test_journal_crud_and_job_lifecycle(client: TestClient):
         "year_to": 2024,
         "target_articles": 50,
         "reference_corpus_name": "General Software Engineering",
-        "is_active": True
+        "is_active": True,
     }
     res_cfg = client.post("/api/v1/admin/journal-configurations", json=config_payload)
     assert res_cfg.status_code == 201
@@ -74,10 +75,7 @@ def test_journal_crud_and_job_lifecycle(client: TestClient):
     assert res_get_cfg.json()["data"]["id"] == config_id
 
     # 7. Update Configuration
-    update_payload = {
-        "target_articles": 75,
-        "year_to": 2025
-    }
+    update_payload = {"target_articles": 75, "year_to": 2025}
     res_upd = client.put(f"/api/v1/admin/journal-configurations/{config_id}", json=update_payload)
     assert res_upd.status_code == 200
     assert res_upd.json()["data"]["target_articles"] == 75

@@ -14,9 +14,17 @@ def test_predict_single_sentence(client: TestClient):
     data = body["data"]
     assert "predicted_move" in data
     assert data["predicted_move"] in [
-        "BACKGROUND", "COMPARISON", "CONCLUSION", "CONTRIBUTION",
-        "GAP", "INTERPRETATION", "LIMITATION", "METHOD",
-        "OTHER", "PURPOSE", "RESULT"
+        "BACKGROUND",
+        "COMPARISON",
+        "CONCLUSION",
+        "CONTRIBUTION",
+        "GAP",
+        "INTERPRETATION",
+        "LIMITATION",
+        "METHOD",
+        "OTHER",
+        "PURPOSE",
+        "RESULT",
     ]
     assert 0.0 <= data["confidence"] <= 1.0
     assert len(data["top_candidates"]) > 0
@@ -27,7 +35,7 @@ def test_predict_batch_sentences(client: TestClient):
         "sentences": [
             "Recent advancements in large language models have transformed software engineering.",
             "However, existing methods fail to capture long-range semantic dependencies.",
-            "Experimental results show that our model achieves a 15% improvement over the baseline."
+            "Experimental results show that our model achieves a 15% improvement over the baseline.",
         ]
     }
     response = client.post("/api/v1/rhetorical-moves/predict-batch", json=payload)
