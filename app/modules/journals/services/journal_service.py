@@ -4,7 +4,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.common.exceptions.http_exceptions import BadRequestException, NotFoundException
-from app.modules.journals.models import Journal, JournalConfiguration
+from app.modules.journals.models import ArticleStatus, JobArticle, Journal, JournalConfiguration
+from app.modules.nlp.schemas.normalized_article import NormalizedArticle
+from app.modules.nlp.schemas.style_profile import StyleProfile
+from app.modules.nlp.services.profile_builder import StyleProfileBuilder
 from app.modules.journals.schemas import (
     JournalConfigurationCreate,
     JournalConfigurationUpdate,
@@ -13,6 +16,71 @@ from app.modules.journals.schemas import (
 
 
 class JournalService:
+    @staticmethod
+    def get_style_profile(db: Session, journal: Journal) -> StyleProfile:
+        rows = db.scalars(
+            select(JobArticle).where(
+                JobArticle.journal_id == journal.id,
+                JobArticle.status == ArticleStatus.NORMALIZED,
+            )
+        ).all()
+        articles = []
+        for row in rows:
+            if not row.normalized_data:
+                continue
+            try:
+                articles.append(NormalizedArticle.model_validate(row.normalized_data))
+            except Exception:
+                continue
+        if not articles:
+            raise BadRequestException(
+                "No normalized journal articles are available to build a StyleProfile"
+            )
+        return StyleProfileBuilder.build_profile(
+            journal_id=str(journal.id),
+            journal_name=journal.title,
+            articles=articles,
+        )
+
+    @staticmethod
+    def list_available_target_journals(db: Session) -> list[dict]:
+        journals = db.scalars(select(Journal).order_by(Journal.title)).all()
+        available = []
+        for journal in journals:
+            try:
+                profile = JournalService.get_style_profile(db, journal)
+            except BadRequestException:
+                continue
+
+            section = profile.sections.get("INTRO") or next(iter(profile.sections.values()), None)
+            if section is None:
+                continue
+            required_moves = sorted(
+                {
+                    move
+                    for profile_section in profile.sections.values()
+                    for move, prevalence in profile_section.rhetorical_move_distribution.items()
+                    if prevalence >= 0.70
+                }
+            )
+            available.append(
+                {
+                    "id": journal.id,
+                    "title": journal.title,
+                    "name": journal.title,
+                    "issn": journal.issn_l,
+                    "issn_l": journal.issn_l,
+                    "issns": journal.issns,
+                    "publisher": journal.publisher,
+                    "style_profile_available": True,
+                    "total_articles_analyzed": profile.total_articles_analyzed,
+                    "median_sentence_length": section.sentence_length_distribution.p50,
+                    "passive_voice_rate": section.voice_and_person.passive_share,
+                    "we_subject_rate": section.voice_and_person.we_subject_share,
+                    "required_rhetorical_moves": required_moves,
+                }
+            )
+        return available
     @staticmethod
     def get_or_import_journal(db: Session, req: JournalImportRequest) -> Journal:
         stmt = select(Journal).where(Journal.openalex_id == req.openalex_id)

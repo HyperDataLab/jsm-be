@@ -70,6 +70,7 @@ class ExemplarItem(BaseModel):
         ..., description="Đặc trưng tương ứng (ví dụ: RESEARCH_GAP, HIGH_HEDGE, WE_SUBJECT)"
     )
     text: str = Field(..., description="Câu văn mẫu trích xuất từ bài báo")
+    article_title: str | None = Field(default=None, description="Tiêu đề bài báo nguồn")
     doi: str | None = Field(default=None, description="Mã DOI của bài báo nguồn xác thực")
     prevalence: float | None = Field(
         default=None, description="Tỷ lệ phổ biến của đặc trưng này trong Journal"

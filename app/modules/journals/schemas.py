@@ -68,6 +68,22 @@ class JournalResponse(BaseModel):
     updated_at: datetime
 
 
+class AvailableTargetJournalResponse(BaseModel):
+    id: uuid.UUID
+    title: str
+    name: str
+    issn: str | None = None
+    issn_l: str | None = None
+    issns: list[str] | None = None
+    publisher: str | None = None
+    style_profile_available: bool
+    total_articles_analyzed: int
+    median_sentence_length: float | None = None
+    passive_voice_rate: float | None = None
+    we_subject_rate: float | None = None
+    required_rhetorical_moves: list[str] = Field(default_factory=list)
+
+
 # ── Journal Configuration Schemas ────────────────────────────────
 class JournalConfigurationCreate(BaseModel):
     journal_id: uuid.UUID | None = None

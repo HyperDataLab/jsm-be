@@ -7,6 +7,7 @@ from app.common.responses.response import SuccessResponse
 from app.core.database import get_db
 from app.modules.journals.schemas import (
     AnalysisJobResponse,
+    AvailableTargetJournalResponse,
     JobArticleResponse,
     JobMetricsResponse,
     JournalConfigurationCreate,
@@ -21,6 +22,19 @@ from app.modules.journals.services.journal_service import JournalService
 from app.modules.journals.services.openalex_service import OpenAlexService
 
 router = APIRouter(prefix="/admin", tags=["Admin Journals & Analysis"])
+public_router = APIRouter(prefix="/journals", tags=["Public Journals"])
+
+
+@public_router.get(
+    "/available-targets",
+    response_model=SuccessResponse[list[AvailableTargetJournalResponse]],
+    summary="List journals available for student manuscript checking",
+)
+def list_available_target_journals(
+    db: Session = Depends(get_db),
+):
+    journals = JournalService.list_available_target_journals(db)
+    return SuccessResponse(data=journals, message="Retrieved available target journals")
 
 
 # ── Tab 1: OpenAlex Sources & Auto Check ────────────────────────

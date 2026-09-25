@@ -163,7 +163,11 @@ class StyleProfileBuilder:
                                     and m.move not in s_data["exemplars"]
                                 ):
                                     s_data["exemplars"][m.move] = ExemplarItem(
-                                        feature=m.move, text=sent.text, doi=art.doi, prevalence=0.75
+                                        feature=m.move,
+                                        text=sent.text,
+                                        article_title=art.title,
+                                        doi=art.doi,
+                                        prevalence=0.75,
                                     )
 
         # 2. Xây dựng SectionStyleProfile

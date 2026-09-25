@@ -1,0 +1,1 @@
+"""Student manuscript checking module."""
