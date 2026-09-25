@@ -2,6 +2,7 @@
 FastAPI Application Entrypoint - System Journal Miner (Hyperdatalab).
 """
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -12,9 +13,18 @@ from app.api.router import api_v1_router
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    try:
+        from app.core.database import Base, get_engine
+        from app.modules.users import models as _user_models  # noqa: F401
+
+        Base.metadata.create_all(bind=get_engine())
+    except Exception as e:
+        logger.warning(f"Database table check warning: {e}")
     yield
 
 

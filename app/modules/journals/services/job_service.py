@@ -62,7 +62,34 @@ class JobService:
         if status:
             stmt = stmt.where(AnalysisJob.status == status)
         stmt = stmt.order_by(AnalysisJob.created_at.desc())
-        return list(db.scalars(stmt).all())
+        jobs = list(db.scalars(stmt).all())
+        if not jobs:
+            return []
+
+        # Batch query article metrics for all returned jobs
+        job_ids = [j.id for j in jobs]
+        metrics_stmt = (
+            select(JobArticle.job_id, JobArticle.status, func.count(JobArticle.id))
+            .where(JobArticle.job_id.in_(job_ids))
+            .group_by(JobArticle.job_id, JobArticle.status)
+        )
+        counts_by_job: dict[uuid.UUID, dict[str, int]] = {j.id: {} for j in jobs}
+        for row in db.execute(metrics_stmt).all():
+            j_id, st, cnt = row[0], row[1], row[2]
+            counts_by_job[j_id][st] = int(cnt)
+
+        for job in jobs:
+            c = counts_by_job.get(job.id, {})
+            tot = sum(c.values())
+            job.metrics = {
+                "total_articles": tot,
+                "harvested": c.get(ArticleStatus.HARVESTED, 0),
+                "fetched": c.get(ArticleStatus.FETCHED, 0),
+                "parsed": c.get(ArticleStatus.PARSED, 0),
+                "normalized": c.get(ArticleStatus.NORMALIZED, 0),
+                "failed": c.get(ArticleStatus.FAILED, 0),
+            }
+        return jobs
 
     @staticmethod
     def get_job(db: Session, job_id: uuid.UUID) -> AnalysisJob:
@@ -74,11 +101,14 @@ class JobService:
         job = db.scalar(stmt)
         if not job:
             raise NotFoundException(f"Analysis job with ID {job_id} not found")
+        job.metrics = JobService.get_job_metrics(db, job_id)
         return job
 
     @staticmethod
     def get_job_metrics(db: Session, job_id: uuid.UUID) -> dict:
-        JobService.get_job(db, job_id)
+        job = db.get(AnalysisJob, job_id)
+        if not job:
+            raise NotFoundException(f"Analysis job with ID {job_id} not found")
         stmt = (
             select(JobArticle.status, func.count(JobArticle.id))
             .where(JobArticle.job_id == job_id)
@@ -135,3 +165,22 @@ class JobService:
             logger.error(f"[JobService] Enqueue retry error: {e}")
 
         return len(failed_articles)
+
+    @staticmethod
+    def cancel_job(db: Session, job_id: uuid.UUID) -> AnalysisJob:
+        job = JobService.get_job(db, job_id)
+        if job.status not in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+            job.status = JobStatus.CANCELLED
+            job.completed_at = datetime.now(UTC)
+            db.commit()
+            db.refresh(job)
+        job.metrics = JobService.get_job_metrics(db, job_id)
+        return job
+
+    @staticmethod
+    def delete_job(db: Session, job_id: uuid.UUID) -> None:
+        job = db.get(AnalysisJob, job_id)
+        if not job:
+            raise NotFoundException(f"Analysis job with ID {job_id} not found")
+        db.delete(job)
+        db.commit()

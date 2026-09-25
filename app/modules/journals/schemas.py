@@ -22,6 +22,7 @@ class OpenAlexJournalItem(BaseModel):
     homepage_url: str | None = None
     works_count: int = 0
     cited_by_count: int = 0
+    field: str | None = None
 
     # Local DB status fields
     analysis_status: AnalysisStatus = AnalysisStatus.NOT_ANALYZED
@@ -50,6 +51,7 @@ class JournalImportRequest(BaseModel):
     homepage_url: str | None = None
     works_count: int = 0
     cited_by_count: int = 0
+    field: str | None = None
 
 
 class JournalResponse(BaseModel):
@@ -64,6 +66,7 @@ class JournalResponse(BaseModel):
     homepage_url: str | None = None
     works_count: int | None = 0
     cited_by_count: int | None = 0
+    field: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -107,6 +110,15 @@ class JournalConfigurationResponse(BaseModel):
 
 
 # ── Analysis Job Schemas ─────────────────────────────────────────
+class JobMetricsResponse(BaseModel):
+    total_articles: int = 0
+    harvested: int = 0
+    fetched: int = 0
+    parsed: int = 0
+    normalized: int = 0
+    failed: int = 0
+
+
 class AnalysisJobResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -122,15 +134,7 @@ class AnalysisJobResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     journal: JournalResponse | None = None
-
-
-class JobMetricsResponse(BaseModel):
-    total_articles: int = 0
-    harvested: int = 0
-    fetched: int = 0
-    parsed: int = 0
-    normalized: int = 0
-    failed: int = 0
+    metrics: JobMetricsResponse | None = None
 
 
 class JobArticleResponse(BaseModel):
