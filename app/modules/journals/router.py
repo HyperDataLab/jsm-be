@@ -1,10 +1,21 @@
+import hashlib
+import re
 import uuid
 
+import numpy as np
 from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.common.responses.response import SuccessResponse
 from app.core.database import get_db
+from app.modules.journals.models import (
+    AnalysisJob,
+    ArticleStatus,
+    JobArticle,
+    Journal,
+    JournalConfiguration,
+)
 from app.modules.journals.schemas import (
     AnalysisJobResponse,
     JobArticleResponse,
@@ -21,6 +32,100 @@ from app.modules.journals.services.journal_service import JournalService
 from app.modules.journals.services.openalex_service import OpenAlexService
 
 router = APIRouter(prefix="/admin", tags=["Admin Journals & Analysis"])
+
+HEDGES = {
+    "may",
+    "might",
+    "could",
+    "suggest",
+    "suggests",
+    "suggested",
+    "likely",
+    "unlikely",
+    "possible",
+    "possibly",
+    "probable",
+    "probably",
+    "perhaps",
+    "appear",
+    "appears",
+    "seemed",
+    "indicate",
+    "indicates",
+}
+BOOSTERS = {
+    "clearly",
+    "demonstrate",
+    "demonstrates",
+    "demonstrated",
+    "definitely",
+    "proves",
+    "proven",
+    "show",
+    "shows",
+    "showed",
+    "establish",
+    "established",
+    "evident",
+    "obvious",
+    "crucial",
+    "essential",
+}
+CONTRADICT = {
+    "however",
+    "in contrast",
+    "contrary",
+    "failed",
+    "fails",
+    "limitation",
+    "disagree",
+    "differ",
+    "despite",
+    "nonetheless",
+}
+SUPPORT = {
+    "consistent",
+    "supports",
+    "supported",
+    "confirms",
+    "confirmed",
+    "demonstrates",
+    "in accordance",
+    "following",
+}
+MOVE1 = {
+    "important",
+    "widely",
+    "recent",
+    "recently",
+    "interest",
+    "challenge",
+    "crucial",
+    "common",
+    "known",
+}
+MOVE2 = {
+    "however",
+    "although",
+    "unclear",
+    "remains",
+    "little",
+    "few",
+    "lacks",
+    "gap",
+    "limited",
+    "unknown",
+}
+MOVE3 = {
+    "we present",
+    "this paper",
+    "this study",
+    "we propose",
+    "in this work",
+    "we show",
+    "we investigate",
+    "we developed",
+}
 
 
 # ── Tab 1: OpenAlex Sources & Auto Check ────────────────────────
@@ -241,6 +346,32 @@ def retry_failed_articles(
     )
 
 
+@router.post(
+    "/analysis-jobs/{job_id}/cancel",
+    response_model=SuccessResponse[AnalysisJobResponse],
+    summary="Cancel an active or queued analysis job",
+)
+def cancel_analysis_job(
+    job_id: uuid.UUID,
+    db: Session = Depends(get_db),
+):
+    job = JobService.cancel_job(db, job_id)
+    return SuccessResponse(data=job, message="Đã hủy tác vụ thành công")
+
+
+@router.delete(
+    "/analysis-jobs/{job_id}",
+    response_model=SuccessResponse[None],
+    summary="Delete an analysis job and its associated articles",
+)
+def delete_analysis_job(
+    job_id: uuid.UUID,
+    db: Session = Depends(get_db),
+):
+    JobService.delete_job(db, job_id)
+    return SuccessResponse(data=None, message="Đã xóa tác vụ thành công")
+
+
 # ── Tab 4: Immutable Corpus Snapshots ───────────────────────────
 @router.get(
     "/snapshots",
@@ -248,16 +379,6 @@ def retry_failed_articles(
     summary="List immutable corpus snapshots generated from normalized articles",
 )
 def list_snapshots(db: Session = Depends(get_db)):
-    import hashlib
-    from sqlalchemy import func, select
-    from app.modules.journals.models import (
-        AnalysisJob,
-        ArticleStatus,
-        JobArticle,
-        Journal,
-        JournalConfiguration,
-    )
-
     journals = db.query(Journal).all()
     snapshots = []
     for j in journals:
@@ -271,10 +392,7 @@ def list_snapshots(db: Session = Depends(get_db)):
             or 0
         )
         total_count = (
-            db.scalar(
-                select(func.count(JobArticle.id)).where(JobArticle.journal_id == j.id)
-            )
-            or 0
+            db.scalar(select(func.count(JobArticle.id)).where(JobArticle.journal_id == j.id)) or 0
         )
         if norm_count == 0 and total_count == 0:
             continue
@@ -335,33 +453,6 @@ def list_style_profiles(
     journal_id: uuid.UUID | None = Query(None),
     db: Session = Depends(get_db),
 ):
-    import re
-    import numpy as np
-    from sqlalchemy import func, select
-    from app.modules.journals.models import ArticleStatus, JobArticle, Journal
-
-    HEDGES = {
-        "may", "might", "could", "suggest", "suggests", "suggested",
-        "likely", "unlikely", "possible", "possibly", "probable", "probably",
-        "perhaps", "appear", "appears", "seemed", "indicate", "indicates",
-    }
-    BOOSTERS = {
-        "clearly", "demonstrate", "demonstrates", "demonstrated", "definitely",
-        "proves", "proven", "show", "shows", "showed", "establish",
-        "established", "evident", "obvious", "crucial", "essential",
-    }
-    CONTRADICT = {
-        "however", "in contrast", "contrary", "failed", "fails",
-        "limitation", "disagree", "differ", "despite", "nonetheless",
-    }
-    SUPPORT = {
-        "consistent", "supports", "supported", "confirms", "confirmed",
-        "demonstrates", "in accordance", "following",
-    }
-    MOVE1 = {"important", "widely", "recent", "recently", "interest", "challenge", "crucial", "common", "known"}
-    MOVE2 = {"however", "although", "unclear", "remains", "little", "few", "lacks", "gap", "limited", "unknown"}
-    MOVE3 = {"we present", "this paper", "this study", "we propose", "in this work", "we show", "we investigate", "we developed"}
-
     journals_query = db.query(Journal)
     if journal_id:
         journals_query = journals_query.filter(Journal.id == journal_id)
@@ -379,10 +470,7 @@ def list_style_profiles(
             or 0
         )
         total_count = (
-            db.scalar(
-                select(func.count(JobArticle.id)).where(JobArticle.journal_id == j.id)
-            )
-            or 0
+            db.scalar(select(func.count(JobArticle.id)).where(JobArticle.journal_id == j.id)) or 0
         )
         effective_count = norm_count if norm_count > 0 else total_count
         if effective_count == 0:
@@ -507,5 +595,3 @@ def list_style_profiles(
         )
 
     return SuccessResponse(data=profiles, message="Retrieved style profiles")
-
-

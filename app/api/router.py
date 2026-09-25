@@ -23,4 +23,3 @@ api_v1_router.include_router(nlp_router)
 api_v1_router.include_router(journals_router)
 api_v1_router.include_router(rhetorical_moves_router)
 api_v1_router.include_router(users_router)
-

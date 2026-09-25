@@ -165,3 +165,22 @@ class JobService:
             logger.error(f"[JobService] Enqueue retry error: {e}")
 
         return len(failed_articles)
+
+    @staticmethod
+    def cancel_job(db: Session, job_id: uuid.UUID) -> AnalysisJob:
+        job = JobService.get_job(db, job_id)
+        if job.status not in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+            job.status = JobStatus.CANCELLED
+            job.completed_at = datetime.now(UTC)
+            db.commit()
+            db.refresh(job)
+        job.metrics = JobService.get_job_metrics(db, job_id)
+        return job
+
+    @staticmethod
+    def delete_job(db: Session, job_id: uuid.UUID) -> None:
+        job = db.get(AnalysisJob, job_id)
+        if not job:
+            raise NotFoundException(f"Analysis job with ID {job_id} not found")
+        db.delete(job)
+        db.commit()

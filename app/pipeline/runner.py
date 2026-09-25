@@ -30,6 +30,10 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         # 1. HARVESTER
         print("[PipelineRunner] Stage 1: Harvesting metadata...")
         h_count = HarvesterStage.run(db, job)
+        db.refresh(job)
+        if job.status == JobStatus.CANCELLED:
+            print(f"[PipelineRunner] Job {job.id} was cancelled after Harvester stage.")
+            return {"job_id": job_id_str, "status": "CANCELLED"}
         job.current_step = "FETCHER"
         job.progress = 30.0
         db.commit()
@@ -38,6 +42,10 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         # 2. FETCHER
         print("[PipelineRunner] Stage 2: Fetching full-text PDFs/XMLs...")
         f_count = FetcherStage.run(db, job)
+        db.refresh(job)
+        if job.status == JobStatus.CANCELLED:
+            print(f"[PipelineRunner] Job {job.id} was cancelled after Fetcher stage.")
+            return {"job_id": job_id_str, "status": "CANCELLED"}
         job.current_step = "PARSER"
         job.progress = 60.0
         db.commit()
@@ -46,6 +54,10 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         # 3. PARSER
         print("[PipelineRunner] Stage 3: Parsing XML / GROBID TEI-XML...")
         p_count = ParserStage.run(db, job)
+        db.refresh(job)
+        if job.status == JobStatus.CANCELLED:
+            print(f"[PipelineRunner] Job {job.id} was cancelled after Parser stage.")
+            return {"job_id": job_id_str, "status": "CANCELLED"}
         job.current_step = "NORMALIZER"
         job.progress = 85.0
         db.commit()
@@ -54,6 +66,10 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         # 4. NORMALIZER
         print("[PipelineRunner] Stage 4: Normalizing into NormalizedArticle schema...")
         n_count = NormalizerStage.run(db, job)
+        db.refresh(job)
+        if job.status == JobStatus.CANCELLED:
+            print(f"[PipelineRunner] Job {job.id} was cancelled after Normalizer stage.")
+            return {"job_id": job_id_str, "status": "CANCELLED"}
         job.current_step = "COMPLETED"
         job.status = JobStatus.COMPLETED
         job.progress = 100.0
@@ -83,7 +99,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         print(f"[PipelineRunner] Error running pipeline: {e}")
         db.rollback()
         job = db.get(AnalysisJob, job_id)
-        if job:
+        if job and job.status != JobStatus.CANCELLED:
             job.status = JobStatus.FAILED
             job.error_message = str(e)
             job.completed_at = datetime.now(UTC)

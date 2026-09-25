@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -123,6 +124,14 @@ class AnalysisJob(Base):
     journal = relationship("Journal", back_populates="jobs")
     configuration = relationship("JournalConfiguration", back_populates="jobs")
     articles = relationship("JobArticle", back_populates="job", cascade="all, delete-orphan")
+
+    @property
+    def metrics(self) -> dict[str, Any] | None:
+        return getattr(self, "_metrics", None)
+
+    @metrics.setter
+    def metrics(self, value: dict[str, Any] | None) -> None:
+        self._metrics = value
 
 
 class ArticleStatus(StrEnum):
