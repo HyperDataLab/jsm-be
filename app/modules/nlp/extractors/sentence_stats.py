@@ -1,10 +1,9 @@
-from typing import List
 import numpy as np
 
 from app.modules.nlp.schemas.article_features import SentenceLengthDistribution
 
 
-def compute_sentence_length_distribution(lengths: List[int]) -> SentenceLengthDistribution:
+def compute_sentence_length_distribution(lengths: list[int]) -> SentenceLengthDistribution:
     """
     Tính toán phân phối phân vị độ dài câu theo đúng đặc tả:
     P10, P25, P50 (Median), P75, P90, Mean, StdDev.

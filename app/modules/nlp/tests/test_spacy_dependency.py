@@ -1,6 +1,10 @@
 import pytest
+
 from app.modules.nlp.extractors.spacy_manager import SpacyManager
-from app.modules.nlp.extractors.voice_person import analyze_voice_and_person, _analyze_sentence_spacy
+from app.modules.nlp.extractors.voice_person import (
+    _analyze_sentence_spacy,
+    analyze_voice_and_person,
+)
 
 
 def test_spacy_manager_loads_model():
@@ -44,10 +48,10 @@ def test_spacy_dependency_impersonal():
 
 def test_voice_person_extractor_integration():
     sentences = [
-        "We introduce an automated approach to academic analysis.",       # Active + We
-        "The experiments were conducted using PostgreSQL and Redis.",     # Passive
+        "We introduce an automated approach to academic analysis.",  # Active + We
+        "The experiments were conducted using PostgreSQL and Redis.",  # Passive
         "It was observed that citation frequency increases over time.",  # Impersonal + Passive
-        "Deep learning architectures achieve superior performance."       # Active, Impersonal=0, We=0
+        "Deep learning architectures achieve superior performance.",  # Active, Impersonal=0, We=0
     ]
     res = analyze_voice_and_person(sentences)
 

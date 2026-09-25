@@ -62,11 +62,16 @@ class Settings(BaseSettings):
     MINIO_ACCESS_KEY: str = "minioadmin"
     MINIO_SECRET_KEY: str = "minioadminpassword"
     MINIO_BUCKET_NAME: str = "jsm-articles"
+    MINIO_PREFIX: str = "raw"
     MINIO_SECURE: bool = False
     MINIO_PORT: int = 9000
     MINIO_CONSOLE_PORT: int = 9001
     MINIO_BROWSER: str = "off"
     AUTO_CLEANUP_RAW_FILES: bool = False
+
+    @property
+    def minio_prefix(self) -> str:
+        return self.MINIO_PREFIX
 
     # ── 9. PDF to TEI-XML Extraction (GROBID) ─────────────────────
     GROBID_URL: str = "http://localhost:8070"

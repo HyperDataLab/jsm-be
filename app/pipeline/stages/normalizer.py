@@ -1,13 +1,16 @@
 import re
+
 import nltk
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
 
 try:
     nltk.data.find("tokenizers/punkt")
 except LookupError:
     nltk.download("punkt", quiet=True)
+
 
 class NormalizerStage:
     @classmethod
@@ -19,7 +22,10 @@ class NormalizerStage:
             return "INTRO"
         if re.search(r"background|related work|prior work|literature review|state of the art", t):
             return "BG"
-        if re.search(r"method|material|approach|framework|system design|architecture|implementation|experiment setup", t):
+        if re.search(
+            r"method|material|approach|framework|system design|architecture|implementation|experiment setup",
+            t,
+        ):
             return "METHOD"
         if re.search(r"result|finding|evaluation|empirical study|performance analysis", t):
             return "RESULT"
@@ -27,7 +33,7 @@ class NormalizerStage:
             return "DISC"
         if re.search(r"conclusion|concluding remarks|summary and future", t):
             return "CONCL"
-        return "METHOD" # Default fallback
+        return "METHOD"  # Default fallback
 
     @classmethod
     def split_sentences(cls, text: str) -> list[str]:
@@ -47,9 +53,8 @@ class NormalizerStage:
 
     @classmethod
     def run(cls, db: Session, job: AnalysisJob) -> int:
-        stmt = (
-            select(JobArticle)
-            .where(JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.PARSED)
+        stmt = select(JobArticle).where(
+            JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.PARSED
         )
         articles = list(db.scalars(stmt).all())
         normalized_count = 0
@@ -73,19 +78,23 @@ class NormalizerStage:
                         if len(s_text_clean) < 10:
                             continue
                         tokens = cls.tokenize(s_text_clean)
-                        section_sentences.append({
-                            "sentence_id": f"s_{sentence_global_idx:04d}",
-                            "text": s_text_clean,
-                            "tokens": tokens,
-                        })
+                        section_sentences.append(
+                            {
+                                "sentence_id": f"s_{sentence_global_idx:04d}",
+                                "text": s_text_clean,
+                                "tokens": tokens,
+                            }
+                        )
                         sentence_global_idx += 1
 
                 if section_sentences:
-                    normalized_sections.append({
-                        "type": norm_type,
-                        "original_title": orig_title,
-                        "sentences": section_sentences,
-                    })
+                    normalized_sections.append(
+                        {
+                            "type": norm_type,
+                            "original_title": orig_title,
+                            "sentences": section_sentences,
+                        }
+                    )
 
             if normalized_sections:
                 article.status = ArticleStatus.NORMALIZED

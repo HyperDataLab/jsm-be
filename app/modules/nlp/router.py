@@ -1,9 +1,8 @@
-from typing import List, Optional
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from app.modules.nlp.schemas.normalized_article import NormalizedArticle
 from app.modules.nlp.schemas.article_features import ArticleFeatures
+from app.modules.nlp.schemas.normalized_article import NormalizedArticle
 from app.modules.nlp.schemas.style_profile import StyleProfile
 from app.modules.nlp.services.feature_service import FeatureExtractorService
 from app.modules.nlp.services.profile_builder import StyleProfileBuilder
@@ -13,10 +12,16 @@ router = APIRouter(prefix="/nlp", tags=["NLP Feature Extractor & Style Profile"]
 
 class BuildProfileRequest(BaseModel):
     journal_id: str = Field(..., description="ID của tạp chí")
-    journal_name: Optional[str] = Field(default=None, description="Tên đầy đủ của tạp chí")
-    articles: List[NormalizedArticle] = Field(..., description="Danh sách các bài báo của tạp chí (khuyến nghị >= 300 bài)")
-    reference_corpus_id: Optional[str] = Field(default="ref-general-academic-2024", description="ID của Reference Corpus")
-    corpus_snapshot_id: Optional[str] = Field(default="snap-2024", description="ID snapshot của corpus")
+    journal_name: str | None = Field(default=None, description="Tên đầy đủ của tạp chí")
+    articles: list[NormalizedArticle] = Field(
+        ..., description="Danh sách các bài báo của tạp chí (khuyến nghị >= 300 bài)"
+    )
+    reference_corpus_id: str | None = Field(
+        default="ref-general-academic-2024", description="ID của Reference Corpus"
+    )
+    corpus_snapshot_id: str | None = Field(
+        default="snap-2024", description="ID snapshot của corpus"
+    )
 
 
 @router.post(
@@ -32,7 +37,7 @@ def extract_article_features(article: NormalizedArticle) -> ArticleFeatures:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Lỗi khi trích xuất đặc trưng bài báo: {str(e)}",
-        )
+        ) from e
 
 
 @router.post(
@@ -59,4 +64,4 @@ def build_journal_style_profile(request: BuildProfileRequest) -> StyleProfile:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Lỗi khi xây dựng Style Profile: {str(e)}",
-        )
+        ) from e

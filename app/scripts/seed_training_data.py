@@ -18,9 +18,10 @@ Execution flow:
 """
 
 import argparse
-import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
+
 import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -149,7 +150,9 @@ def ensure_journal_and_config(
     config = db.scalar(stmt_cfg)
 
     if not config:
-        print(f"  [+] Creating Configuration: target={target_articles}, years={year_from}-{year_to}")
+        print(
+            f"  [+] Creating Configuration: target={target_articles}, years={year_from}-{year_to}"
+        )
         config = JournalConfiguration(
             journal_id=journal.id,
             domain=meta["domain"],
@@ -162,7 +165,9 @@ def ensure_journal_and_config(
         db.commit()
         db.refresh(config)
     else:
-        print(f"  [*] Updating Configuration: target={target_articles}, years={year_from}-{year_to}")
+        print(
+            f"  [*] Updating Configuration: target={target_articles}, years={year_from}-{year_to}"
+        )
         config.target_articles = target_articles
         config.year_from = year_from
         config.year_to = year_to
@@ -184,7 +189,7 @@ def run_seeding(
 ):
     print("=" * 80)
     print("  JSM RESEARCH DATASET SEEDER — 900 PURE OPEN ACCESS ARTICLES")
-    print(f"  Timestamp: {datetime.now(timezone.utc).isoformat()}")
+    print(f"  Timestamp: {datetime.now(UTC).isoformat()}")
     print(f"  Target per journal: {target_per_journal} articles")
     print(f"  Year range: {year_from} - {year_to}")
     print(f"  Dry run mode: {dry_run}")
@@ -197,19 +202,26 @@ def run_seeding(
     if journal_filter and journal_filter.lower() != "all":
         flt = journal_filter.lower()
         catalog = [
-            j for j in catalog
-            if flt in j["key"] or flt in j["title"].lower() or flt in j["issn_l"]
+            j
+            for j in catalog
+            if flt in str(j.get("key", ""))
+            or flt in str(j.get("title", "")).lower()
+            or flt in str(j.get("issn_l", ""))
         ]
         if not catalog:
-            print(f"[!] No journals matched filter '{journal_filter}'. Available: {[j['key'] for j in OA_JOURNALS_CATALOG]}")
+            print(
+                f"[!] No journals matched filter '{journal_filter}'. Available: {[j['key'] for j in OA_JOURNALS_CATALOG]}"
+            )
             return
 
     db_factory = get_session_factory()
-    summary_results = []
+    summary_results: list[dict[str, Any]] = []
     overall_start = time.time()
 
     for idx, meta in enumerate(catalog, 1):
-        print(f"\n[{idx}/{len(catalog)}] >>> Processing Journal: {meta['title']} ({meta['domain']})")
+        print(
+            f"\n[{idx}/{len(catalog)}] >>> Processing Journal: {meta['title']} ({meta['domain']})"
+        )
         with db_factory() as db:
             journal, config = ensure_journal_and_config(
                 db=db,
@@ -220,32 +232,39 @@ def run_seeding(
             )
 
             # Check existing completed articles for this journal
-            normalized_count = db.scalar(
-                select(func.count(JobArticle.id)).where(
-                    JobArticle.journal_id == journal.id,
-                    JobArticle.status == ArticleStatus.NORMALIZED,
+            normalized_count = (
+                db.scalar(
+                    select(func.count(JobArticle.id)).where(
+                        JobArticle.journal_id == journal.id,
+                        JobArticle.status == ArticleStatus.NORMALIZED,
+                    )
                 )
-            ) or 0
+                or 0
+            )
 
             print(f"  [*] Current Normalized Articles in DB: {normalized_count}")
 
             if skip_if_completed and normalized_count >= target_per_journal:
-                print(f"  [✓] Journal already has {normalized_count} >= {target_per_journal} articles. Skipping.")
-                summary_results.append({
-                    "title": journal.title,
-                    "job_id": "SKIPPED",
-                    "status": "COMPLETED (CACHED)",
-                    "harvested": "-",
-                    "fetched": "-",
-                    "parsed": "-",
-                    "normalized": normalized_count,
-                    "elapsed_sec": 0,
-                })
+                print(
+                    f"  [✓] Journal already has {normalized_count} >= {target_per_journal} articles. Skipping."
+                )
+                summary_results.append(
+                    {
+                        "title": journal.title,
+                        "job_id": "SKIPPED",
+                        "status": "COMPLETED (CACHED)",
+                        "harvested": "-",
+                        "fetched": "-",
+                        "parsed": "-",
+                        "normalized": normalized_count,
+                        "elapsed_sec": 0,
+                    }
+                )
                 continue
 
             if dry_run:
                 # Query OpenAlex works count to check availability
-                clean_src = meta["openalex_id"].split("/")[-1]
+                clean_src = str(meta.get("openalex_id", "")).split("/")[-1]
                 url = f"https://api.openalex.org/works?filter=primary_location.source.id:{clean_src},publication_year:{year_from}-{year_to},type:article&per-page=1"
                 try:
                     with httpx.Client(timeout=10.0) as client:
@@ -254,18 +273,24 @@ def run_seeding(
                 except Exception:
                     available_works = "unknown"
 
-                print(f"  [DryRun] OpenAlex works available ({year_from}-{year_to}): {available_works}")
-                print(f"  [DryRun] Would harvest {target_per_journal} articles and store in MinIO + PostgreSQL.")
-                summary_results.append({
-                    "title": journal.title,
-                    "job_id": "DRY-RUN",
-                    "status": "DRY-RUN",
-                    "harvested": target_per_journal,
-                    "fetched": target_per_journal,
-                    "parsed": target_per_journal,
-                    "normalized": target_per_journal,
-                    "elapsed_sec": 0,
-                })
+                print(
+                    f"  [DryRun] OpenAlex works available ({year_from}-{year_to}): {available_works}"
+                )
+                print(
+                    f"  [DryRun] Would harvest {target_per_journal} articles and store in MinIO + PostgreSQL."
+                )
+                summary_results.append(
+                    {
+                        "title": journal.title,
+                        "job_id": "DRY-RUN",
+                        "status": "DRY-RUN",
+                        "harvested": target_per_journal,
+                        "fetched": target_per_journal,
+                        "parsed": target_per_journal,
+                        "normalized": target_per_journal,
+                        "elapsed_sec": 0,
+                    }
+                )
                 continue
 
             # Create new AnalysisJob
@@ -289,29 +314,33 @@ def run_seeding(
             result = run_pipeline_for_job(job_id_str)
             job_elapsed = time.time() - job_start
             print(f"  [✓] Job {job_id_str} finished in {job_elapsed:.1f}s: {result}")
-            summary_results.append({
-                "title": meta["title"],
-                "job_id": job_id_str,
-                "status": result.get("status", "COMPLETED"),
-                "harvested": result.get("harvested", 0),
-                "fetched": result.get("fetched", 0),
-                "parsed": result.get("parsed", 0),
-                "normalized": result.get("normalized", 0),
-                "elapsed_sec": round(job_elapsed, 1),
-            })
+            summary_results.append(
+                {
+                    "title": meta["title"],
+                    "job_id": job_id_str,
+                    "status": result.get("status", "COMPLETED"),
+                    "harvested": result.get("harvested", 0),
+                    "fetched": result.get("fetched", 0),
+                    "parsed": result.get("parsed", 0),
+                    "normalized": result.get("normalized", 0),
+                    "elapsed_sec": round(job_elapsed, 1),
+                }
+            )
         except Exception as e:
             job_elapsed = time.time() - job_start
             print(f"  [✗] Job {job_id_str} failed after {job_elapsed:.1f}s: {e}")
-            summary_results.append({
-                "title": meta["title"],
-                "job_id": job_id_str,
-                "status": f"FAILED: {e}",
-                "harvested": 0,
-                "fetched": 0,
-                "parsed": 0,
-                "normalized": 0,
-                "elapsed_sec": round(job_elapsed, 1),
-            })
+            summary_results.append(
+                {
+                    "title": meta["title"],
+                    "job_id": job_id_str,
+                    "status": f"FAILED: {e}",
+                    "harvested": 0,
+                    "fetched": 0,
+                    "parsed": 0,
+                    "normalized": 0,
+                    "elapsed_sec": round(job_elapsed, 1),
+                }
+            )
 
     # Summary report
     total_elapsed = time.time() - overall_start
@@ -319,21 +348,27 @@ def run_seeding(
     print("  SEEDING BATCH EXECUTION SUMMARY REPORT")
     print("=" * 90)
     fmt = "{:<35} | {:<12} | {:<9} | {:<7} | {:<7} | {:<10} | {:<6}"
-    print(fmt.format("Journal Title", "Status", "Harvested", "Fetched", "Parsed", "Normalized", "Time(s)"))
+    print(
+        fmt.format(
+            "Journal Title", "Status", "Harvested", "Fetched", "Parsed", "Normalized", "Time(s)"
+        )
+    )
     print("-" * 90)
     total_norm = 0
     total_harv = 0
     total_fetch = 0
     for r in summary_results:
-        print(fmt.format(
-            r["title"][:35],
-            str(r["status"])[:12],
-            str(r["harvested"]),
-            str(r["fetched"]),
-            str(r["parsed"]),
-            str(r["normalized"]),
-            str(r["elapsed_sec"]),
-        ))
+        print(
+            fmt.format(
+                r["title"][:35],
+                str(r["status"])[:12],
+                str(r["harvested"]),
+                str(r["fetched"]),
+                str(r["parsed"]),
+                str(r["normalized"]),
+                str(r["elapsed_sec"]),
+            )
+        )
         if isinstance(r["normalized"], int):
             total_norm += r["normalized"]
         if isinstance(r["harvested"], int):
@@ -342,18 +377,22 @@ def run_seeding(
             total_fetch += r["fetched"]
     print("-" * 90)
     print(f"  TOTALS: Harvested={total_harv}, Fetched={total_fetch}, Normalized={total_norm}")
-    print(f"  Total Batch Time: {total_elapsed:.1f}s ({total_elapsed/60:.2f} mins)")
+    print(f"  Total Batch Time: {total_elapsed:.1f}s ({total_elapsed / 60:.2f} mins)")
 
     # MinIO Verification
     try:
         if storage_service.use_minio:
-            prefix = f"{settings.minio_prefix}/"
-            objects = list(storage_service.client.list_objects(storage_service.bucket, prefix=prefix, recursive=True))
+            prefix = f"{settings.MINIO_PREFIX}/"
+            objects = list(
+                storage_service.client.list_objects(
+                    storage_service.bucket, prefix=prefix, recursive=True
+                )
+            )
             total_size_mb = sum(obj.size for obj in objects) / (1024 * 1024)
-            print(f"\n  [MinIO Storage Status]")
+            print("\n  [MinIO Storage Status]")
             print(f"  Bucket: {storage_service.bucket}")
             print(f"  Raw files stored: {len(objects)} files ({total_size_mb:.2f} MB)")
-            print(f"  Raw files retained permanently (no zero-disk cleanup): True")
+            print("  Raw files retained permanently (no zero-disk cleanup): True")
         else:
             print("  [Storage Status] Local disk storage active.")
     except Exception as e:

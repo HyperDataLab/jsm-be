@@ -19,10 +19,16 @@ ignore = [
     "S106",  # hardcoded password
     "S107",  # hardcoded password
     "N818",  # exception name should end in Error
+    "E501",  # line too long
+    "S110",  # try-except-pass
+    "B008",  # do not perform function call in argument defaults (FastAPI Depends/Query pattern)
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]  # allow assert in tests
+"**/tests/**" = ["S101"]  # allow assert in all subfolder tests
+"app/scripts/**" = ["T201", "E501"]  # allow prints and long lines in scripts
+"app/pipeline/**" = ["T201"]  # allow prints in pipeline scripts
 
 [tool.ruff.format]
 quote-style = "double"

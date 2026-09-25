@@ -1,21 +1,21 @@
 import re
-from typing import Dict, List
+
 from app.modules.nlp.extractors.spacy_manager import SpacyManager
 
 # ── Heuristic Fallback Patterns ──────────────────────────────────────────
 _PASSIVE_PATTERN = re.compile(
     r"\b(am|is|are|was|were|been|being|be)\b\s+([a-z]+ly\s+)?([a-z]+ed|shown|found|seen|given|made|done|built|chosen|written|known|drawn|taken|held|set|put)\b",
-    re.IGNORECASE
+    re.IGNORECASE,
 )
 
 _WE_SUBJECT_PATTERN = re.compile(
     r"(^|[\.\,\;\:\!\?]\s*|\b(and|but|however|furthermore|moreover|specifically|here)\s*,?\s*)\b(we|our team|the authors)\b\s+([a-z]+ly\s+)?([a-z]+)",
-    re.IGNORECASE
+    re.IGNORECASE,
 )
 
 _IMPERSONAL_PATTERN = re.compile(
     r"\bit\s+(is|was|has\s+been|seems|appears)\s+([a-z]+ly\s+)?(argued|assumed|believed|demonstrated|evident|found|known|noted|observed|reported|seen|shown|suggested)\s+that\b",
-    re.IGNORECASE
+    re.IGNORECASE,
 )
 
 
@@ -52,14 +52,19 @@ def _analyze_sentence_spacy(doc) -> tuple[bool, bool, bool]:
                 # Kiểm tra clausal complement (ccomp/advcl) hoặc liên từ 'that' của head hoặc complement
                 head = token.head
                 head_children = list(head.children)
-                has_clause = any(c.dep_.lower() in ("ccomp", "advcl", "csubj") for c in head_children)
+                has_clause = any(
+                    c.dep_.lower() in ("ccomp", "advcl", "csubj") for c in head_children
+                )
                 has_that = any(c.text.lower() == "that" for c in head_children)
 
                 # Trường hợp "It is [adjective] that ...": predicate adjective chứa ccomp
                 for c in head_children:
                     if c.dep_.lower() in ("acomp", "attr", "oprd"):
                         for sub_c in c.children:
-                            if sub_c.dep_.lower() in ("ccomp", "advcl") or sub_c.text.lower() == "that":
+                            if (
+                                sub_c.dep_.lower() in ("ccomp", "advcl")
+                                or sub_c.text.lower() == "that"
+                            ):
                                 has_clause = True
 
                 if has_clause or has_that:
@@ -70,7 +75,7 @@ def _analyze_sentence_spacy(doc) -> tuple[bool, bool, bool]:
     return is_we, is_passive, is_impersonal
 
 
-def analyze_voice_and_person(sentences: List[str]) -> Dict[str, float]:
+def analyze_voice_and_person(sentences: list[str]) -> dict[str, float]:
     """
     Phân tích tỷ lệ:
     - we_subject_share
@@ -89,7 +94,7 @@ def analyze_voice_and_person(sentences: List[str]) -> Dict[str, float]:
         }
 
     nlp = SpacyManager.get_nlp()
-    use_spacy = (nlp is not None and "parser" in nlp.pipe_names)
+    use_spacy = nlp is not None and "parser" in nlp.pipe_names
 
     we_count = 0
     passive_count = 0

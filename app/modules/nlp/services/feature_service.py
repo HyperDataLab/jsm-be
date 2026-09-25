@@ -1,12 +1,15 @@
 import re
-from typing import Dict
-from app.modules.nlp.schemas.normalized_article import NormalizedArticle
-from app.modules.nlp.schemas.article_features import ArticleFeatures, SectionFeatures
-from app.modules.nlp.extractors.sentence_stats import compute_sentence_length_distribution
-from app.modules.nlp.extractors.voice_person import analyze_voice_and_person
-from app.modules.nlp.extractors.stance_analyzer import analyze_stance
-from app.modules.nlp.extractors.lexical_bundles import extract_lexical_items, extract_lexical_bundles
+
+from app.modules.nlp.extractors.lexical_bundles import (
+    extract_lexical_bundles,
+    extract_lexical_items,
+)
 from app.modules.nlp.extractors.rhetorical_classifier import classify_rhetorical_moves
+from app.modules.nlp.extractors.sentence_stats import compute_sentence_length_distribution
+from app.modules.nlp.extractors.stance_analyzer import analyze_stance
+from app.modules.nlp.extractors.voice_person import analyze_voice_and_person
+from app.modules.nlp.schemas.article_features import ArticleFeatures, SectionFeatures
+from app.modules.nlp.schemas.normalized_article import NormalizedArticle
 
 _WORD_REGEX = re.compile(r"\b[a-zA-Z]+(?:-[a-zA-Z]+)?\b")
 
@@ -18,10 +21,12 @@ class FeatureExtractorService:
 
     @classmethod
     def extract_features(cls, article: NormalizedArticle) -> ArticleFeatures:
-        sections_features: Dict[str, SectionFeatures] = {}
+        sections_features: dict[str, SectionFeatures] = {}
 
         for section in article.sections:
-            sec_type_key = section.type.value if hasattr(section.type, "value") else str(section.type)
+            sec_type_key = (
+                section.type.value if hasattr(section.type, "value") else str(section.type)
+            )
             sentences = section.sentences
             raw_texts = [s.text for s in sentences]
 

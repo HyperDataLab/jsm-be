@@ -21,7 +21,9 @@ router = APIRouter(prefix="/rhetorical-moves", tags=["Rhetorical Move AI Classif
     summary="Predict Rhetorical Move for a single sentence",
     description="Classifies an individual academic sentence into one of 11 rhetorical move taxonomy categories.",
 )
-def predict_single_sentence(request: SinglePredictionRequest) -> SuccessResponse[MovePredictionResult]:
+def predict_single_sentence(
+    request: SinglePredictionRequest,
+) -> SuccessResponse[MovePredictionResult]:
     try:
         service = RhetoricalMoveService.get_instance()
         result = service.predict_single(request.text)
@@ -30,7 +32,7 @@ def predict_single_sentence(request: SinglePredictionRequest) -> SuccessResponse
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Prediction error: {str(exc)}",
-        )
+        ) from exc
 
 
 @router.post(
@@ -39,7 +41,9 @@ def predict_single_sentence(request: SinglePredictionRequest) -> SuccessResponse
     summary="Batch predict Rhetorical Moves for multiple sentences",
     description="Vectorizes and classifies a batch of sentences simultaneously for high throughput.",
 )
-def predict_batch_sentences(request: BatchPredictionRequest) -> SuccessResponse[BatchPredictionResult]:
+def predict_batch_sentences(
+    request: BatchPredictionRequest,
+) -> SuccessResponse[BatchPredictionResult]:
     if not request.sentences:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -48,12 +52,14 @@ def predict_batch_sentences(request: BatchPredictionRequest) -> SuccessResponse[
     try:
         service = RhetoricalMoveService.get_instance()
         result = service.predict_batch(request.sentences)
-        return SuccessResponse(data=result, message=f"Successfully predicted {result.total} sentences.")
+        return SuccessResponse(
+            data=result, message=f"Successfully predicted {result.total} sentences."
+        )
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Batch prediction error: {str(exc)}",
-        )
+        ) from exc
 
 
 @router.get(
@@ -71,4 +77,4 @@ def get_model_info() -> SuccessResponse[ModelInfoResponse]:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to retrieve model info: {str(exc)}",
-        )
+        ) from exc

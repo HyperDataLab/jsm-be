@@ -34,9 +34,7 @@ class OpenAlexService:
             params["sort"] = "works_count:desc"
 
         async with httpx.AsyncClient(timeout=settings.OPENALEX_TIMEOUT) as client:
-            headers = {
-                "User-Agent": f"JSM-Backend/1.0 (mailto:{settings.OPENALEX_EMAIL})"
-            }
+            headers = {"User-Agent": f"JSM-Backend/1.0 (mailto:{settings.OPENALEX_EMAIL})"}
             resp = await client.get(url, params=params, headers=headers)
             resp.raise_for_status()
             data = resp.json()
@@ -98,9 +96,7 @@ class OpenAlexService:
             issn_l = r.get("issn_l")
             issns = r.get("issn") or []
 
-            local_j = local_by_openalex.get(o_id) or (
-                local_by_issn.get(issn_l) if issn_l else None
-            )
+            local_j = local_by_openalex.get(o_id) or (local_by_issn.get(issn_l) if issn_l else None)
 
             analysis_status = AnalysisStatus.NOT_ANALYZED
             is_imported = False

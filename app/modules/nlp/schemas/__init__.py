@@ -1,25 +1,25 @@
+from app.modules.nlp.schemas.article_features import (
+    ArticleFeatures,
+    LexicalBundleItem,
+    LexicalItem,
+    RhetoricalMoveItem,
+    SectionFeatures,
+    SentenceLengthDistribution,
+)
 from app.modules.nlp.schemas.normalized_article import (
     NormalizedArticle,
     Section,
-    Sentence,
     SectionType,
-)
-from app.modules.nlp.schemas.article_features import (
-    ArticleFeatures,
-    SectionFeatures,
-    SentenceLengthDistribution,
-    LexicalItem,
-    LexicalBundleItem,
-    RhetoricalMoveItem,
+    Sentence,
 )
 from app.modules.nlp.schemas.style_profile import (
-    StyleProfile,
-    SectionStyleProfile,
-    VoiceAndPersonSummary,
-    StanceSummary,
+    ExemplarItem,
     KeyDistinctiveWord,
     LexicalBundleProfile,
-    ExemplarItem,
+    SectionStyleProfile,
+    StanceSummary,
+    StyleProfile,
+    VoiceAndPersonSummary,
 )
 
 __all__ = [

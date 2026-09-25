@@ -1,10 +1,11 @@
 import json
 from pathlib import Path
+
 import pytest
 
 from app.modules.nlp.schemas import (
-    NormalizedArticle,
     ArticleFeatures,
+    NormalizedArticle,
     StyleProfile,
 )
 from app.modules.nlp.services import (
@@ -17,7 +18,7 @@ SAMPLE_JSON_PATH = Path(__file__).parent / "sample_normalized_article.json"
 
 @pytest.fixture
 def sample_article() -> NormalizedArticle:
-    with open(SAMPLE_JSON_PATH, "r", encoding="utf-8") as f:
+    with open(SAMPLE_JSON_PATH, encoding="utf-8") as f:
         data = json.load(f)
     return NormalizedArticle.model_validate(data)
 
@@ -91,9 +92,21 @@ def test_matching_with_member2_output():
                     {
                         "sentence_id": "s_0001",
                         "text": "Previous work in automated defect prediction relied on handcrafted metrics.",
-                        "tokens": ["Previous", "work", "in", "automated", "defect", "prediction", "relied", "on", "handcrafted", "metrics", "."]
+                        "tokens": [
+                            "Previous",
+                            "work",
+                            "in",
+                            "automated",
+                            "defect",
+                            "prediction",
+                            "relied",
+                            "on",
+                            "handcrafted",
+                            "metrics",
+                            ".",
+                        ],
                     }
-                ]
+                ],
             },
             {
                 "type": "METHOD",
@@ -102,11 +115,23 @@ def test_matching_with_member2_output():
                     {
                         "sentence_id": "s_0002",
                         "text": "The pipeline was evaluated on 500 open-access articles from Crossref.",
-                        "tokens": ["The", "pipeline", "was", "evaluated", "on", "500", "open-access", "articles", "from", "Crossref", "."]
+                        "tokens": [
+                            "The",
+                            "pipeline",
+                            "was",
+                            "evaluated",
+                            "on",
+                            "500",
+                            "open-access",
+                            "articles",
+                            "from",
+                            "Crossref",
+                            ".",
+                        ],
                     }
-                ]
-            }
-        ]
+                ],
+            },
+        ],
     }
 
     # 1. Member 3 parse dữ liệu từ Member 2
@@ -122,4 +147,3 @@ def test_matching_with_member2_output():
     assert "METHOD" in features.sections
     assert features.sections["METHOD"].passive_share == 1.0  # Nhận diện 'was evaluated'
     assert features.sections["BG"].rhetorical_moves[0].move == "BACKGROUND"
-

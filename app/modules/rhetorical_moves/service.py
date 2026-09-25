@@ -4,7 +4,7 @@ import json
 import logging
 from pathlib import Path
 from threading import Lock
-from typing import Any, Dict, List, Optional
+from typing import Any, Optional
 
 import joblib
 
@@ -27,21 +27,26 @@ class RhetoricalMoveService:
     _instance: Optional["RhetoricalMoveService"] = None
     _lock: Lock = Lock()
 
-    def __init__(self, model_dir: Optional[Path] = None):
+    def __init__(self, model_dir: Path | None = None):
         if model_dir is None:
             # Default location inside the project: app/core/ai_models/rhetorical_model
-            model_dir = Path(__file__).resolve().parent.parent.parent / "core" / "ai_models" / "rhetorical_model"
+            model_dir = (
+                Path(__file__).resolve().parent.parent.parent
+                / "core"
+                / "ai_models"
+                / "rhetorical_model"
+            )
 
         self.model_dir = Path(model_dir)
-        self.classifier = None
-        self.vectorizer = None
-        self.label_encoder = None
-        self.metadata: Dict[str, Any] = {}
-        self.classes: List[str] = []
+        self.classifier: Any = None
+        self.vectorizer: Any = None
+        self.label_encoder: Any = None
+        self.metadata: dict[str, Any] = {}
+        self.classes: list[str] = []
         self._is_loaded = False
 
     @classmethod
-    def get_instance(cls, model_dir: Optional[Path] = None) -> "RhetoricalMoveService":
+    def get_instance(cls, model_dir: Path | None = None) -> "RhetoricalMoveService":
         """Thread-safe singleton getter."""
         with cls._lock:
             if cls._instance is None:
@@ -71,12 +76,15 @@ class RhetoricalMoveService:
         self.label_encoder = joblib.load(le_path)
 
         if meta_path.exists():
-            with open(meta_path, "r", encoding="utf-8") as f:
+            with open(meta_path, encoding="utf-8") as f:
                 self.metadata = json.load(f)
         else:
             self.metadata = {}
 
-        self.classes = list(self.label_encoder.classes_)
+        if self.label_encoder is not None and hasattr(self.label_encoder, "classes_"):
+            self.classes = list(self.label_encoder.classes_)
+        else:
+            self.classes = []
         self._is_loaded = True
         logger.info(f"Rhetorical Move model loaded successfully with {len(self.classes)} classes.")
 
@@ -85,13 +93,16 @@ class RhetoricalMoveService:
         results = self.predict_batch([text])
         return results.predictions[0]
 
-    def predict_batch(self, sentences: List[str]) -> BatchPredictionResult:
+    def predict_batch(self, sentences: list[str]) -> BatchPredictionResult:
         """Batch predicts rhetorical moves for a list of sentences efficiently."""
         if not self._is_loaded:
             self.load_model()
 
         if not sentences:
             return BatchPredictionResult(total=0, predictions=[])
+
+        if self.vectorizer is None or self.classifier is None:
+            raise RuntimeError("Rhetorical model is not properly initialized.")
 
         # Pre-clean inputs: strip whitespace, fallback for empty inputs
         cleaned_sentences = [s.strip() if isinstance(s, str) else "" for s in sentences]
@@ -103,25 +114,22 @@ class RhetoricalMoveService:
         # Predict probabilities
         probabilities_matrix = self.classifier.predict_proba(features)
 
-        predictions: List[MovePredictionResult] = []
+        predictions: list[MovePredictionResult] = []
 
-        for original_text, probs in zip(cleaned_sentences, probabilities_matrix):
+        for original_text, probs in zip(cleaned_sentences, probabilities_matrix, strict=False):
             prob_dict = {
                 cls_name: round(float(prob), 4)
-                for cls_name, prob in zip(self.classes, probs)
+                for cls_name, prob in zip(self.classes, probs, strict=False)
             }
 
             # Sort candidate classes by probability descending
-            sorted_candidates = sorted(
-                prob_dict.items(), key=lambda item: item[1], reverse=True
-            )
+            sorted_candidates = sorted(prob_dict.items(), key=lambda item: item[1], reverse=True)
 
             top_move, top_conf = sorted_candidates[0]
             is_low_conf = top_conf < LOW_CONFIDENCE_THRESHOLD
 
             top_3 = [
-                MoveCandidate(move=move, probability=conf)
-                for move, conf in sorted_candidates[:3]
+                MoveCandidate(move=move, probability=conf) for move, conf in sorted_candidates[:3]
             ]
 
             predictions.append(
@@ -145,11 +153,8 @@ class RhetoricalMoveService:
         if not self._is_loaded:
             self.load_model()
 
-        vocab_size = (
-            len(self.vectorizer.vocabulary_)
-            if hasattr(self.vectorizer, "vocabulary_") and self.vectorizer.vocabulary_
-            else self.metadata.get("vocabulary_size", 0)
-        )
+        vocab = getattr(self.vectorizer, "vocabulary_", None)
+        vocab_size = len(vocab) if vocab is not None else self.metadata.get("vocabulary_size", 0)
 
         return ModelInfoResponse(
             model_version=self.metadata.get("model_version", "final_candidate_v2"),

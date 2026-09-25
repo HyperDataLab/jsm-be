@@ -56,22 +56,39 @@ def create_app() -> FastAPI:
         }
 
     # ── Live Monitoring Dashboard ────────────────────────────────
-    @app.get("/monitor", response_class=HTMLResponse, tags=["Monitoring"], summary="Dataset Seeder Live Monitor")
+    @app.get(
+        "/monitor",
+        response_class=HTMLResponse,
+        tags=["Monitoring"],
+        summary="Dataset Seeder Live Monitor",
+    )
     def monitor_page():
         import os
+
         monitor_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "monitor.html")
         if os.path.exists(monitor_path):
-            with open(monitor_path, "r", encoding="utf-8") as f:
+            with open(monitor_path, encoding="utf-8") as f:
                 return f.read()
         return "<h1>Monitor dashboard file not found</h1>"
 
-    @app.get("/api/v1/monitor/stats", tags=["Monitoring"], summary="Real-time Pipeline & Seeding Statistics")
+    @app.get(
+        "/api/v1/monitor/stats",
+        tags=["Monitoring"],
+        summary="Real-time Pipeline & Seeding Statistics",
+    )
     def monitor_stats():
-        from app.core.database import get_session_factory
-        from app.modules.journals.models import Journal, JournalConfiguration, AnalysisJob, JobArticle, ArticleStatus
-        from app.pipeline.storage import storage_service
-        from sqlalchemy import select, func
         import httpx
+        from sqlalchemy import func, select
+
+        from app.core.database import get_session_factory
+        from app.modules.journals.models import (
+            AnalysisJob,
+            ArticleStatus,
+            JobArticle,
+            Journal,
+            JournalConfiguration,
+        )
+        from app.pipeline.storage import storage_service
 
         db_factory = get_session_factory()
         with db_factory() as db:
@@ -79,7 +96,7 @@ def create_app() -> FastAPI:
             grobid_alive = False
             try:
                 r = httpx.get(f"{settings.GROBID_URL}/api/isalive", timeout=1.5)
-                grobid_alive = (r.status_code == 200)
+                grobid_alive = r.status_code == 200
             except Exception:
                 pass
 
@@ -89,42 +106,82 @@ def create_app() -> FastAPI:
             try:
                 if storage_service.use_minio:
                     prefix = f"{settings.minio_prefix}/"
-                    objs = list(storage_service.client.list_objects(storage_service.bucket, prefix=prefix, recursive=True))
+                    objs = list(
+                        storage_service.client.list_objects(
+                            storage_service.bucket, prefix=prefix, recursive=True
+                        )
+                    )
                     minio_count = len(objs)
                     minio_size_mb = round(sum(o.size for o in objs) / (1024 * 1024), 2)
             except Exception:
                 pass
 
-            total_normalized = db.scalar(select(func.count(JobArticle.id)).where(JobArticle.status == ArticleStatus.NORMALIZED)) or 0
+            total_normalized = (
+                db.scalar(
+                    select(func.count(JobArticle.id)).where(
+                        JobArticle.status == ArticleStatus.NORMALIZED
+                    )
+                )
+                or 0
+            )
             total_articles = db.scalar(select(func.count(JobArticle.id))) or 0
-            total_failed = db.scalar(select(func.count(JobArticle.id)).where(JobArticle.status == ArticleStatus.FAILED)) or 0
+            total_failed = (
+                db.scalar(
+                    select(func.count(JobArticle.id)).where(
+                        JobArticle.status == ArticleStatus.FAILED
+                    )
+                )
+                or 0
+            )
 
             # 5 Target Journals
             journals_data = []
             journals = db.query(Journal).all()
             for j in journals:
                 cfg = db.query(JournalConfiguration).filter_by(journal_id=j.id).first()
-                latest_job = db.query(AnalysisJob).filter_by(journal_id=j.id).order_by(AnalysisJob.created_at.desc()).first()
-                j_norm = db.scalar(select(func.count(JobArticle.id)).where(JobArticle.journal_id == j.id, JobArticle.status == ArticleStatus.NORMALIZED)) or 0
-                j_total = db.scalar(select(func.count(JobArticle.id)).where(JobArticle.journal_id == j.id)) or 0
+                latest_job = (
+                    db.query(AnalysisJob)
+                    .filter_by(journal_id=j.id)
+                    .order_by(AnalysisJob.created_at.desc())
+                    .first()
+                )
+                j_norm = (
+                    db.scalar(
+                        select(func.count(JobArticle.id)).where(
+                            JobArticle.journal_id == j.id,
+                            JobArticle.status == ArticleStatus.NORMALIZED,
+                        )
+                    )
+                    or 0
+                )
+                j_total = (
+                    db.scalar(
+                        select(func.count(JobArticle.id)).where(JobArticle.journal_id == j.id)
+                    )
+                    or 0
+                )
                 target = cfg.target_articles if cfg else 180
 
-                journals_data.append({
-                    "id": str(j.id),
-                    "title": j.title,
-                    "issn_l": j.issn_l,
-                    "domain": cfg.domain if cfg else "Open Access",
-                    "target": target,
-                    "normalized": j_norm,
-                    "total_harvested": j_total,
-                    "status": latest_job.status.value if latest_job else "NOT_STARTED",
-                    "current_step": latest_job.current_step if latest_job else "IDLE",
-                    "progress": latest_job.progress if latest_job else 0.0,
-                    "job_id": str(latest_job.id) if latest_job else None,
-                })
+                journals_data.append(
+                    {
+                        "id": str(j.id),
+                        "title": j.title,
+                        "issn_l": j.issn_l,
+                        "domain": cfg.domain if cfg else "Open Access",
+                        "target": target,
+                        "normalized": j_norm,
+                        "total_harvested": j_total,
+                        "status": latest_job.status.value if latest_job else "NOT_STARTED",
+                        "current_step": latest_job.current_step if latest_job else "IDLE",
+                        "progress": latest_job.progress if latest_job else 0.0,
+                        "job_id": str(latest_job.id) if latest_job else None,
+                    }
+                )
 
             # Recent articles
-            recent_articles_stmt = select(JobArticle).order_by(JobArticle.updated_at.desc()).limit(15)
+            recent_articles_stmt = (
+                select(JobArticle).order_by(JobArticle.updated_at.desc()).limit(15)
+            )
             recent_articles = [
                 {
                     "id": str(a.id),

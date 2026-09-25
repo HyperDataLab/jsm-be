@@ -1,9 +1,16 @@
 import re
+
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
 from app.core.config import settings
-from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle, Journal, JournalConfiguration
+from app.modules.journals.models import (
+    AnalysisJob,
+    ArticleStatus,
+    JobArticle,
+)
+
 
 class HarvesterStage:
     EXCLUDED_PATTERNS = [
@@ -44,7 +51,11 @@ class HarvesterStage:
 
         year_filter = f"publication_year:{config.year_from}-{config.year_to}"
         type_filter = "type:article"
-        full_filter = f"{source_filter},{year_filter},{type_filter}" if source_filter else f"{year_filter},{type_filter}"
+        full_filter = (
+            f"{source_filter},{year_filter},{type_filter}"
+            if source_filter
+            else f"{year_filter},{type_filter}"
+        )
 
         url = f"{settings.OPENALEX_BASE_URL}/works"
         target_count = config.target_articles
@@ -95,7 +106,11 @@ class HarvesterStage:
 
                     # Extract OA URL
                     best_oa = item.get("best_oa_location") or {}
-                    oa_url = best_oa.get("pdf_url") or best_oa.get("landing_page_url") or item.get("open_access", {}).get("oa_url")
+                    oa_url = (
+                        best_oa.get("pdf_url")
+                        or best_oa.get("landing_page_url")
+                        or item.get("open_access", {}).get("oa_url")
+                    )
                     license_str = best_oa.get("license")
 
                     # Bibliographic info

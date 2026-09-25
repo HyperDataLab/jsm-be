@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.common.exceptions.http_exceptions import BadRequestException, NotFoundException
@@ -37,7 +37,8 @@ class JournalService:
 
     @staticmethod
     def list_journals(db: Session, page: int = 1, per_page: int = 20) -> tuple[list[Journal], int]:
-        total = db.scalar(select(Journal).count()) if hasattr(select(Journal), "count") else len(list(db.scalars(select(Journal)).all()))
+        total_val = db.scalar(select(func.count(Journal.id)))
+        total: int = int(total_val) if total_val is not None else 0
         stmt = select(Journal).order_by(Journal.title).offset((page - 1) * per_page).limit(per_page)
         journals = list(db.scalars(stmt).all())
         return journals, total
@@ -50,9 +51,7 @@ class JournalService:
         return journal
 
     @staticmethod
-    def create_configuration(
-        db: Session, req: JournalConfigurationCreate
-    ) -> JournalConfiguration:
+    def create_configuration(db: Session, req: JournalConfigurationCreate) -> JournalConfiguration:
         journal_id = req.journal_id
         if not journal_id:
             if req.openalex_journal:

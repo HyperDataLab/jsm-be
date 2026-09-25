@@ -1,12 +1,14 @@
-from app.core.config import settings
-from datetime import datetime, timezone
 import uuid
+from datetime import UTC, datetime
+
+from app.core.config import settings
 from app.core.database import get_session_factory
 from app.modules.journals.models import AnalysisJob, JobStatus
-from app.pipeline.stages.harvester import HarvesterStage
 from app.pipeline.stages.fetcher import FetcherStage
-from app.pipeline.stages.parser import ParserStage
+from app.pipeline.stages.harvester import HarvesterStage
 from app.pipeline.stages.normalizer import NormalizerStage
+from app.pipeline.stages.parser import ParserStage
+
 
 def run_pipeline_for_job(job_id_str: str) -> dict:
     session_factory = get_session_factory()
@@ -20,7 +22,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
         print(f"[PipelineRunner] Starting job {job.id} for journal {job.journal.title}")
         job.status = JobStatus.RUNNING
-        job.started_at = datetime.now(timezone.utc)
+        job.started_at = datetime.now(UTC)
         job.current_step = "HARVESTER"
         job.progress = 10.0
         db.commit()
@@ -55,16 +57,18 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         job.current_step = "COMPLETED"
         job.status = JobStatus.COMPLETED
         job.progress = 100.0
-        job.completed_at = datetime.now(timezone.utc)
+        job.completed_at = datetime.now(UTC)
         db.commit()
         print(f"[PipelineRunner] Completed! {n_count} NormalizedArticles ready for Member 3.")
         # 5. AUTO CLEANUP RAW FILES (Zero-Disk Footprint)
         if settings.AUTO_CLEANUP_RAW_FILES:
             from app.pipeline.storage import storage_service
-            prefix = settings.minio_prefix
-            cleaned = storage_service.delete_prefix(f"{prefix}/{job.journal_id}/")
-            print(f"[PipelineRunner] Stage 5: Zero-disk cleanup completed ({cleaned} raw files removed from MinIO).")
 
+            prefix = settings.MINIO_PREFIX
+            cleaned = storage_service.delete_prefix(f"{prefix}/{job.journal_id}/")
+            print(
+                f"[PipelineRunner] Stage 5: Zero-disk cleanup completed ({cleaned} raw files removed from MinIO)."
+            )
 
         return {
             "job_id": job_id_str,
@@ -82,7 +86,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         if job:
             job.status = JobStatus.FAILED
             job.error_message = str(e)
-            job.completed_at = datetime.now(timezone.utc)
+            job.completed_at = datetime.now(UTC)
             db.commit()
         raise e
     finally:

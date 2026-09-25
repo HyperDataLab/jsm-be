@@ -9,7 +9,9 @@ and runs the enhanced Fetcher -> Parser -> Normalizer pipeline with:
 """
 
 import time
-from sqlalchemy import select, func
+
+from sqlalchemy import func, select
+
 from app.core.database import get_session_factory
 from app.modules.journals.models import (
     AnalysisJob,
@@ -18,8 +20,8 @@ from app.modules.journals.models import (
     JobStatus,
 )
 from app.pipeline.stages.fetcher import FetcherStage
-from app.pipeline.stages.parser import ParserStage
 from app.pipeline.stages.normalizer import NormalizerStage
+from app.pipeline.stages.parser import ParserStage
 from app.pipeline.storage import storage_service
 
 
@@ -32,9 +34,7 @@ def run_recovery():
     db_factory = get_session_factory()
     with db_factory() as db:
         failed_articles = list(
-            db.scalars(
-                select(JobArticle).where(JobArticle.status == ArticleStatus.FAILED)
-            ).all()
+            db.scalars(select(JobArticle).where(JobArticle.status == ArticleStatus.FAILED)).all()
         )
         total_failed = len(failed_articles)
         print(f"[*] Found {total_failed} articles currently in FAILED status.")
@@ -65,7 +65,7 @@ def run_recovery():
                 continue
 
             print(f"\n[{idx}/{len(job_ids)}] >>> Retrying Job: {job.id} ({job.journal.title})")
-            
+
             # 1. Re-run Fetcher on HARVESTED articles
             job.current_step = "FETCHER_RETRY"
             db.commit()
@@ -90,12 +90,15 @@ def run_recovery():
             overall_recovered += n_count
 
             # Update job progress & completed status
-            total_norm_for_job = db.scalar(
-                select(func.count(JobArticle.id)).where(
-                    JobArticle.job_id == job.id,
-                    JobArticle.status == ArticleStatus.NORMALIZED,
+            total_norm_for_job = (
+                db.scalar(
+                    select(func.count(JobArticle.id)).where(
+                        JobArticle.job_id == job.id,
+                        JobArticle.status == ArticleStatus.NORMALIZED,
+                    )
                 )
-            ) or 0
+                or 0
+            )
             job.current_step = "COMPLETED"
             job.status = JobStatus.COMPLETED
             job.progress = 100.0
@@ -109,26 +112,34 @@ def run_recovery():
     print(f"  Total Attempted: {total_failed} articles")
     print(f"  Newly Recovered & Normalized: {overall_recovered} articles")
     print(f"  Recovery Rate: {(overall_recovered / total_failed * 100):.1f}%")
-    print(f"  Time Elapsed: {elapsed:.1f}s ({elapsed/60:.2f} mins)")
+    print(f"  Time Elapsed: {elapsed:.1f}s ({elapsed / 60:.2f} mins)")
 
     # Final DB & MinIO Status
     with db_factory() as db:
-        final_norm = db.scalar(
-            select(func.count(JobArticle.id)).where(
-                JobArticle.status == ArticleStatus.NORMALIZED
+        final_norm = (
+            db.scalar(
+                select(func.count(JobArticle.id)).where(
+                    JobArticle.status == ArticleStatus.NORMALIZED
+                )
             )
-        ) or 0
-        final_failed = db.scalar(
-            select(func.count(JobArticle.id)).where(
-                JobArticle.status == ArticleStatus.FAILED
+            or 0
+        )
+        final_failed = (
+            db.scalar(
+                select(func.count(JobArticle.id)).where(JobArticle.status == ArticleStatus.FAILED)
             )
-        ) or 0
-        print(f"\n  [Final Database Status]")
+            or 0
+        )
+        print("\n  [Final Database Status]")
         print(f"  Total NormalizedArticles: {final_norm}")
         print(f"  Remaining Failed: {final_failed}")
 
     if storage_service.use_minio:
-        objs = list(storage_service.client.list_objects(storage_service.bucket, prefix="raw/", recursive=True))
+        objs = list(
+            storage_service.client.list_objects(
+                storage_service.bucket, prefix="raw/", recursive=True
+            )
+        )
         mb = sum(o.size for o in objs) / (1024 * 1024)
         print(f"  Total Raw Objects in MinIO: {len(objs)} files ({mb:.2f} MB)")
     print("=" * 80)

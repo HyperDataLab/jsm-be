@@ -1,14 +1,19 @@
 import io
 import os
+
 from minio import Minio
+
 from app.core.config import settings
+
 
 class StorageService:
     def __init__(self):
         self.endpoint = settings.MINIO_ENDPOINT
         self.bucket = getattr(settings, "MINIO_BUCKET_NAME", "jsm-articles")
         self.use_minio = True
-        self.local_root = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage", "raw")
+        self.local_root = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage", "raw"
+        )
         os.makedirs(self.local_root, exist_ok=True)
         try:
             self.client = Minio(
@@ -24,10 +29,14 @@ class StorageService:
             # Fallback to local storage if MinIO is not yet reachable
             print(f"[StorageService] MinIO unavailable ({e}), using local disk fallback.")
             self.use_minio = False
-            self.local_root = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage", "raw")
+            self.local_root = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage", "raw"
+            )
             os.makedirs(self.local_root, exist_ok=True)
 
-    def upload_bytes(self, object_name: str, data: bytes, content_type: str = "application/pdf") -> str:
+    def upload_bytes(
+        self, object_name: str, data: bytes, content_type: str = "application/pdf"
+    ) -> str:
         if self.use_minio:
             try:
                 data_stream = io.BytesIO(data)
@@ -41,7 +50,7 @@ class StorageService:
                 return f"minio://{self.bucket}/{object_name}"
             except Exception as e:
                 print(f"[StorageService] MinIO upload error: {e}, falling back to local disk")
-        
+
         # Local disk fallback
         local_path = os.path.join(self.local_root, object_name.replace("/", os.sep))
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
@@ -56,12 +65,11 @@ class StorageService:
                 return response.read()
             except Exception:
                 pass
-        
+
         # Local disk fallback
         local_path = os.path.join(self.local_root, object_name.replace("/", os.sep))
         with open(local_path, "rb") as f:
             return f.read()
-
 
     def delete_object(self, object_name: str) -> None:
         if self.use_minio:
@@ -89,5 +97,6 @@ class StorageService:
             except Exception as e:
                 print(f"[StorageService] Error cleaning prefix {prefix}: {e}")
         return count
+
 
 storage_service = StorageService()

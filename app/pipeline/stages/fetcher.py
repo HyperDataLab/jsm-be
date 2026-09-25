@@ -1,13 +1,16 @@
-from app.core.config import settings
 import hashlib
 import re
+
 import httpx
 from bs4 import BeautifulSoup
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from app.core.config import settings
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
 from app.pipeline.grobid_client import grobid_client
 from app.pipeline.storage import storage_service
+
 
 class FetcherStage:
     @classmethod
@@ -47,6 +50,7 @@ class FetcherStage:
     def _try_europe_pmc(cls, client: httpx.Client, doi: str) -> bytes | None:
         """Fallback to Europe PMC REST API to fetch native JATS XML with throttling and retry."""
         import time
+
         clean_doi = doi.replace("https://doi.org/", "").replace("http://dx.doi.org/", "").strip()
         query_url = f"https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=DOI:%22{clean_doi}%22&format=json"
 
@@ -63,7 +67,9 @@ class FetcherStage:
                     results = r.json().get("resultList", {}).get("result", [])
                     if results and results[0].get("pmcid"):
                         pmcid = results[0]["pmcid"]
-                        xml_url = f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmcid}/fullTextXML"
+                        xml_url = (
+                            f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmcid}/fullTextXML"
+                        )
                         time.sleep(0.2)
                         rx = client.get(xml_url, timeout=25.0)
                         if rx.status_code == 200 and len(rx.content) > 500:
@@ -78,16 +84,15 @@ class FetcherStage:
 
     @classmethod
     def run(cls, db: Session, job: AnalysisJob) -> int:
-        stmt = (
-            select(JobArticle)
-            .where(JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.HARVESTED)
+        stmt = select(JobArticle).where(
+            JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.HARVESTED
         )
         articles = list(db.scalars(stmt).all())
         fetched_count = 0
 
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Accept": "application/xml, application/pdf, text/xml, text/html, */*;q=0.8"
+            "Accept": "application/xml, application/pdf, text/xml, text/html, */*;q=0.8",
         }
 
         with httpx.Client(timeout=settings.HTTP_DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
@@ -113,7 +118,10 @@ class FetcherStage:
 
                         # Check if landing page HTML was returned
                         content_type = resp.headers.get("content-type", "").lower()
-                        if "html" in content_type and not (resp.content[:100].strip().startswith(b"<?xml") or b"<article" in resp.content[:200]):
+                        if "html" in content_type and not (
+                            resp.content[:100].strip().startswith(b"<?xml")
+                            or b"<article" in resp.content[:200]
+                        ):
                             # Extract citation_pdf_url or citation_xml_url from meta tags
                             soup = BeautifulSoup(resp.text, "html.parser")
                             xml_meta = soup.find("meta", attrs={"name": "citation_xml_url"})
@@ -132,8 +140,14 @@ class FetcherStage:
                                 xml_bytes = epmc_xml
                             else:
                                 article.status = ArticleStatus.FAILED
-                                err_prefix = "Bot interstitial / challenge page" if is_bot else f"HTTP {resp.status_code}"
-                                article.error_message = f"{err_prefix}: Unable to download full text content"
+                                err_prefix = (
+                                    "Bot interstitial / challenge page"
+                                    if is_bot
+                                    else f"HTTP {resp.status_code}"
+                                )
+                                article.error_message = (
+                                    f"{err_prefix}: Unable to download full text content"
+                                )
                                 db.commit()
                                 continue
 
@@ -162,7 +176,9 @@ class FetcherStage:
                                         xml_bytes = epmc_xml
                                     else:
                                         article.status = ArticleStatus.FAILED
-                                        article.error_message = f"GROBID PDF-to-XML conversion error: {str(ge)}"
+                                        article.error_message = (
+                                            f"GROBID PDF-to-XML conversion error: {str(ge)}"
+                                        )
                                         db.commit()
                                         continue
                             else:
@@ -172,10 +188,11 @@ class FetcherStage:
                                     xml_bytes = epmc_xml
                                 else:
                                     article.status = ArticleStatus.FAILED
-                                    article.error_message = f"Unsupported content format: {content_type[:50]}"
+                                    article.error_message = (
+                                        f"Unsupported content format: {content_type[:50]}"
+                                    )
                                     db.commit()
                                     continue
-
 
                     if not xml_bytes:
                         continue
@@ -186,9 +203,7 @@ class FetcherStage:
                     object_name = f"raw/{article.journal_id}/{doi_slug}.xml"
 
                     storage_service.upload_bytes(
-                        object_name,
-                        xml_bytes,
-                        content_type="application/xml"
+                        object_name, xml_bytes, content_type="application/xml"
                     )
 
                     article.status = ArticleStatus.FETCHED

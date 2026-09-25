@@ -7,14 +7,14 @@ from app.common.responses.response import SuccessResponse
 from app.core.database import get_db
 from app.modules.journals.schemas import (
     AnalysisJobResponse,
+    JobArticleResponse,
+    JobMetricsResponse,
     JournalConfigurationCreate,
     JournalConfigurationResponse,
     JournalConfigurationUpdate,
     JournalImportRequest,
     JournalResponse,
     OpenAlexSearchResponse,
-    JobMetricsResponse,
-    JobArticleResponse,
 )
 from app.modules.journals.services.job_service import JobService
 from app.modules.journals.services.journal_service import JournalService
@@ -192,6 +192,7 @@ def get_analysis_job(
 ):
     job = JobService.get_job(db, job_id)
     return SuccessResponse(data=job, message="Retrieved analysis job details")
+
 
 @router.get(
     "/analysis-jobs/{job_id}/metrics",

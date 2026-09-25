@@ -1,11 +1,11 @@
-import enum
 import uuid
 from datetime import datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class AnalysisStatus(str, enum.Enum):
+class AnalysisStatus(StrEnum):
     NOT_ANALYZED = "NOT_ANALYZED"
     ANALYZING = "ANALYZING"
     ANALYZED = "ANALYZED"
@@ -77,9 +77,7 @@ class JournalConfigurationCreate(BaseModel):
     year_from: int = Field(default=2021, ge=1900, le=2100)
     year_to: int = Field(default=2025, ge=1900, le=2100)
     target_articles: int = Field(default=300, ge=10, le=5000)
-    reference_corpus_name: str | None = Field(
-        default="Other Software Engineering Journals"
-    )
+    reference_corpus_name: str | None = Field(default="Other Software Engineering Journals")
     is_active: bool = True
 
 
@@ -124,6 +122,7 @@ class AnalysisJobResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     journal: JournalResponse | None = None
+
 
 class JobMetricsResponse(BaseModel):
     total_articles: int = 0

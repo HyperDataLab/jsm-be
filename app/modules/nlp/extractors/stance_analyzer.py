@@ -1,11 +1,11 @@
 import re
-from typing import Dict, List, Tuple
+
 from app.modules.nlp.lexicons.loader import LexiconRegistry
 
 _WORD_REGEX = re.compile(r"\b[a-zA-Z]+(?:-[a-zA-Z]+)?\b")
 
 
-def analyze_stance(text: str, total_words: int) -> Dict[str, float]:
+def analyze_stance(text: str, total_words: int) -> dict[str, float]:
     """
     Tính toán mật độ:
     - hedge_rate_per_1k: số từ cẩn trọng / 1,000 từ

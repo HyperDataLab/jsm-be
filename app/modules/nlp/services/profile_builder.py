@@ -1,22 +1,22 @@
 import math
 from collections import Counter, defaultdict
-from typing import Dict, List, Optional
+
 import numpy as np
 from scipy.stats import chi2
 
-from app.modules.nlp.schemas.normalized_article import NormalizedArticle
 from app.modules.nlp.schemas.article_features import (
     ArticleFeatures,
     SentenceLengthDistribution,
 )
+from app.modules.nlp.schemas.normalized_article import NormalizedArticle
 from app.modules.nlp.schemas.style_profile import (
-    StyleProfile,
-    SectionStyleProfile,
-    VoiceAndPersonSummary,
-    StanceSummary,
+    ExemplarItem,
     KeyDistinctiveWord,
     LexicalBundleProfile,
-    ExemplarItem,
+    SectionStyleProfile,
+    StanceSummary,
+    StyleProfile,
+    VoiceAndPersonSummary,
 )
 from app.modules.nlp.services.feature_service import FeatureExtractorService
 
@@ -64,20 +64,20 @@ class StyleProfileBuilder:
     def build_profile(
         cls,
         journal_id: str,
-        articles: List[NormalizedArticle],
-        reference_word_freqs: Optional[Dict[str, int]] = None,
+        articles: list[NormalizedArticle],
+        reference_word_freqs: dict[str, int] | None = None,
         reference_total_words: int = 1_000_000,
-        reference_corpus_id: str = "ref-general-academic-2024",
-        corpus_snapshot_id: str = "snap-2024",
+        reference_corpus_id: str | None = "ref-general-academic-2024",
+        corpus_snapshot_id: str | None = "snap-2024",
         extractor_version: str = "v1.0",
-        journal_name: Optional[str] = None,
+        journal_name: str | None = None,
     ) -> StyleProfile:
         total_articles = len(articles)
         if total_articles == 0:
             raise ValueError("Cần ít nhất 1 bài báo để xây dựng Style Profile")
 
         # 1. Trích xuất đặc trưng từng bài
-        article_features_list: List[ArticleFeatures] = [
+        article_features_list: list[ArticleFeatures] = [
             FeatureExtractorService.extract_features(art) for art in articles
         ]
 
@@ -97,25 +97,27 @@ class StyleProfileBuilder:
             }
 
         # Gom nhóm theo Section
-        sections_data: Dict[str, dict] = defaultdict(lambda: {
-            "sentence_lengths": [],
-            "we_subject_shares": [],
-            "passive_shares": [],
-            "active_shares": [],
-            "impersonal_shares": [],
-            "hedge_rates": [],
-            "booster_rates": [],
-            "reporting_verb_rates": [],
-            "word_counts": Counter(),
-            "doc_word_counts": Counter(),
-            "bundle_counts": Counter(),
-            "doc_bundle_counts": Counter(),
-            "rhetorical_moves": Counter(),
-            "exemplars": {},
-            "total_words": 0,
-        })
+        sections_data: dict[str, dict] = defaultdict(
+            lambda: {
+                "sentence_lengths": [],
+                "we_subject_shares": [],
+                "passive_shares": [],
+                "active_shares": [],
+                "impersonal_shares": [],
+                "hedge_rates": [],
+                "booster_rates": [],
+                "reporting_verb_rates": [],
+                "word_counts": Counter(),
+                "doc_word_counts": Counter(),
+                "bundle_counts": Counter(),
+                "doc_bundle_counts": Counter(),
+                "rhetorical_moves": Counter(),
+                "exemplars": {},
+                "total_words": 0,
+            }
+        )
 
-        for art, feats in zip(articles, article_features_list):
+        for art, feats in zip(articles, article_features_list, strict=False):
             for sec_key, sec_feat in feats.sections.items():
                 s_data = sections_data[sec_key]
                 s_data["we_subject_shares"].append(sec_feat.we_subject_share)
@@ -149,21 +151,23 @@ class StyleProfileBuilder:
 
                 # Tìm kiếm Exemplar điển hình kèm DOI
                 for s in art.sections:
-                    if (hasattr(s.type, "value") and s.type.value == sec_key) or str(s.type) == sec_key:
+                    if (hasattr(s.type, "value") and s.type.value == sec_key) or str(
+                        s.type
+                    ) == sec_key:
                         for sent in s.sentences:
                             s_data["sentence_lengths"].append(len(sent.tokens or sent.text.split()))
                             # Gán exemplar nếu chưa có hoặc câu đặc trưng tốt
                             for m in sec_feat.rhetorical_moves:
-                                if m.sentence_id == sent.sentence_id and m.move not in s_data["exemplars"]:
+                                if (
+                                    m.sentence_id == sent.sentence_id
+                                    and m.move not in s_data["exemplars"]
+                                ):
                                     s_data["exemplars"][m.move] = ExemplarItem(
-                                        feature=m.move,
-                                        text=sent.text,
-                                        doi=art.doi,
-                                        prevalence=0.75
+                                        feature=m.move, text=sent.text, doi=art.doi, prevalence=0.75
                                     )
 
         # 2. Xây dựng SectionStyleProfile
-        profile_sections: Dict[str, SectionStyleProfile] = {}
+        profile_sections: dict[str, SectionStyleProfile] = {}
 
         for sec_key, s_data in sections_data.items():
             # 2.1 Phân phối độ dài câu của cả Journal
@@ -181,22 +185,36 @@ class StyleProfileBuilder:
 
             # 2.2 Voice & Person
             voice_summary = VoiceAndPersonSummary(
-                we_subject_share=round(float(np.mean(s_data["we_subject_shares"])), 3) if s_data["we_subject_shares"] else 0.0,
-                passive_share=round(float(np.mean(s_data["passive_shares"])), 3) if s_data["passive_shares"] else 0.0,
-                active_share=round(float(np.mean(s_data["active_shares"])), 3) if s_data["active_shares"] else 0.0,
-                impersonal_share=round(float(np.mean(s_data["impersonal_shares"])), 3) if s_data["impersonal_shares"] else 0.0,
+                we_subject_share=round(float(np.mean(s_data["we_subject_shares"])), 3)
+                if s_data["we_subject_shares"]
+                else 0.0,
+                passive_share=round(float(np.mean(s_data["passive_shares"])), 3)
+                if s_data["passive_shares"]
+                else 0.0,
+                active_share=round(float(np.mean(s_data["active_shares"])), 3)
+                if s_data["active_shares"]
+                else 0.0,
+                impersonal_share=round(float(np.mean(s_data["impersonal_shares"])), 3)
+                if s_data["impersonal_shares"]
+                else 0.0,
             )
 
             # 2.3 Stance
             stance_summary = StanceSummary(
-                hedge_rate_per_1k=round(float(np.mean(s_data["hedge_rates"])), 2) if s_data["hedge_rates"] else 0.0,
-                booster_rate_per_1k=round(float(np.mean(s_data["booster_rates"])), 2) if s_data["booster_rates"] else 0.0,
-                reporting_verb_rate_per_1k=round(float(np.mean(s_data["reporting_verb_rates"])), 2) if s_data["reporting_verb_rates"] else 0.0,
+                hedge_rate_per_1k=round(float(np.mean(s_data["hedge_rates"])), 2)
+                if s_data["hedge_rates"]
+                else 0.0,
+                booster_rate_per_1k=round(float(np.mean(s_data["booster_rates"])), 2)
+                if s_data["booster_rates"]
+                else 0.0,
+                reporting_verb_rate_per_1k=round(float(np.mean(s_data["reporting_verb_rates"])), 2)
+                if s_data["reporting_verb_rates"]
+                else 0.0,
             )
 
             # 2.4 Keyness Analysis & Lọc nhiễu chủ đề
             target_words_total = s_data["total_words"] or 1
-            key_words: List[KeyDistinctiveWord] = []
+            key_words: list[KeyDistinctiveWord] = []
 
             for word, freq in s_data["word_counts"].items():
                 doc_cov = s_data["doc_word_counts"][word] / total_articles
@@ -220,7 +238,7 @@ class StyleProfileBuilder:
             key_words.sort(key=lambda x: x.log_likelihood, reverse=True)
 
             # 2.5 Lexical Bundles
-            bundle_profiles: List[LexicalBundleProfile] = []
+            bundle_profiles: list[LexicalBundleProfile] = []
             for bundle, freq in s_data["bundle_counts"].most_common(10):
                 doc_cov = s_data["doc_bundle_counts"][bundle] / total_articles
                 per_million = round(freq * 1_000_000 / target_words_total, 2)
@@ -258,8 +276,8 @@ class StyleProfileBuilder:
         return StyleProfile(
             journal_id=journal_id,
             journal_name=journal_name or articles[0].journal_name,
-            reference_corpus_id=reference_corpus_id,
-            corpus_snapshot_id=corpus_snapshot_id,
+            reference_corpus_id=reference_corpus_id or "ref-general-academic-2024",
+            corpus_snapshot_id=corpus_snapshot_id or "snap-2024",
             extractor_version=extractor_version,
             total_articles_analyzed=total_articles,
             sections=profile_sections,

@@ -1,14 +1,24 @@
-from app.core.config import settings
+import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.common.exceptions.http_exceptions import NotFoundException
-from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle, JobStatus, JournalConfiguration
+from app.core.config import settings
+from app.modules.journals.models import (
+    AnalysisJob,
+    ArticleStatus,
+    JobArticle,
+    JobStatus,
+    JournalConfiguration,
+)
 from app.pipeline.queue import get_pipeline_queue
 from app.pipeline.runner import run_pipeline_for_job
+
+logger = logging.getLogger(__name__)
 
 
 class JobService:
@@ -24,7 +34,7 @@ class JobService:
             status=JobStatus.PENDING,
             current_step="QUEUED",
             progress=0.0,
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
         )
         db.add(job)
         db.commit()
@@ -34,9 +44,11 @@ class JobService:
         try:
             queue = get_pipeline_queue()
             queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT)
-            print(f"[JobService] Successfully enqueued job {job.id} to RQ analysis_pipeline")
+            logger.info(f"[JobService] Successfully enqueued job {job.id} to RQ analysis_pipeline")
         except Exception as e:
-            print(f"[JobService] Redis/RQ unavailable, executing pipeline asynchronously or fallback: {e}")
+            logger.error(
+                f"[JobService] Redis/RQ unavailable, executing pipeline asynchronously or fallback: {e}"
+            )
 
         return job
 
@@ -66,13 +78,14 @@ class JobService:
 
     @staticmethod
     def get_job_metrics(db: Session, job_id: uuid.UUID) -> dict:
-        job = JobService.get_job(db, job_id)
+        JobService.get_job(db, job_id)
         stmt = (
             select(JobArticle.status, func.count(JobArticle.id))
             .where(JobArticle.job_id == job_id)
             .group_by(JobArticle.status)
         )
-        counts = dict(db.execute(stmt).all())
+        raw_counts = db.execute(stmt).all()
+        counts: dict[Any, int] = {row[0]: int(row[1]) for row in raw_counts}
 
         total = sum(counts.values())
         return {
@@ -91,7 +104,9 @@ class JobService:
         stmt = select(JobArticle).where(JobArticle.job_id == job_id)
         if status:
             stmt = stmt.where(JobArticle.status == status)
-        stmt = stmt.order_by(JobArticle.created_at.asc()).offset((page - 1) * per_page).limit(per_page)
+        stmt = (
+            stmt.order_by(JobArticle.created_at.asc()).offset((page - 1) * per_page).limit(per_page)
+        )
         return list(db.scalars(stmt).all())
 
     @staticmethod
@@ -115,8 +130,8 @@ class JobService:
         try:
             queue = get_pipeline_queue()
             queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT)
-            print(f"[JobService] Successfully re-enqueued retry for job {job.id}")
+            logger.info(f"[JobService] Successfully re-enqueued retry for job {job.id}")
         except Exception as e:
-            print(f"[JobService] Enqueue retry error: {e}")
+            logger.error(f"[JobService] Enqueue retry error: {e}")
 
         return len(failed_articles)
