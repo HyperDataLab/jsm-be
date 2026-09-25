@@ -15,6 +15,12 @@ from app.core.exceptions import register_exception_handlers
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    try:
+        from app.core.database import Base, get_engine
+        import app.modules.users.models  # noqa: F401
+        Base.metadata.create_all(bind=get_engine())
+    except Exception as e:
+        print(f"Database table check warning: {e}")
     yield
 
 
