@@ -61,8 +61,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             chunks = []
         else:
             chunks = [
-                harvested_articles[i : i + chunk_size]
-                for i in range(0, total_articles, chunk_size)
+                harvested_articles[i : i + chunk_size] for i in range(0, total_articles, chunk_size)
             ]
 
         total_chunks = len(chunks)
@@ -145,7 +144,9 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         job.progress = 100.0
         job.completed_at = datetime.now(UTC)
         db.commit()
-        print(f"[PipelineRunner] Completed! {total_normalized} NormalizedArticles ready for Member 3.")
+        print(
+            f"[PipelineRunner] Completed! {total_normalized} NormalizedArticles ready for Member 3."
+        )
 
         return {
             "job_id": job_id_str,

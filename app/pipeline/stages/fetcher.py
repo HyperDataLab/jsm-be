@@ -189,9 +189,7 @@ class FetcherStage:
                 doi_slug = cls._clean_doi_for_filename(doi)
                 object_name = f"raw/{journal_id}/{doi_slug}.xml"
 
-                storage_service.upload_bytes(
-                    object_name, xml_bytes, content_type="application/xml"
-                )
+                storage_service.upload_bytes(object_name, xml_bytes, content_type="application/xml")
 
                 return {
                     "id": article_id,
@@ -249,13 +247,14 @@ class FetcherStage:
 
         with ThreadPoolExecutor(max_workers=concurrency) as executor:
             futures = {
-                executor.submit(cls._fetch_single_article, task, headers): task["id"]
+                executor.submit(cls._fetch_single_article, task, headers): str(task["id"])
                 for task in tasks
             }
             for future in as_completed(futures):
                 try:
                     result = future.result()
-                    art = articles_map.get(result["id"])
+                    art_id = str(result["id"])
+                    art = articles_map.get(art_id)
                     if art:
                         art.status = result["status"]
                         art.raw_storage_path = result.get("raw_storage_path")
@@ -264,11 +263,12 @@ class FetcherStage:
                         if result["status"] == ArticleStatus.FETCHED:
                             fetched_count += 1
                 except Exception as exc:
-                    art_id = futures[future]
-                    art = articles_map.get(art_id)
-                    if art:
-                        art.status = ArticleStatus.FAILED
-                        art.error_message = f"Worker thread exception: {exc}"
+                    failed_id = futures.get(future)
+                    if failed_id is not None:
+                        art = articles_map.get(failed_id)
+                        if art:
+                            art.status = ArticleStatus.FAILED
+                            art.error_message = f"Worker thread exception: {exc}"
 
         db.commit()
         return fetched_count
