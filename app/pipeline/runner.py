@@ -125,7 +125,9 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
             db.refresh(job)
             if job.status == JobStatus.CANCELLED:
-                print(f"[PipelineRunner] Job {job.id} cancelled after Fetcher in batch {batch_num}.")
+                print(
+                    f"[PipelineRunner] Job {job.id} cancelled after Fetcher in batch {batch_num}."
+                )
                 return {"job_id": job_id_str, "status": "CANCELLED"}
 
             # 3. PARSER for this batch
@@ -148,7 +150,9 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
             db.refresh(job)
             if job.status == JobStatus.CANCELLED:
-                print(f"[PipelineRunner] Job {job.id} cancelled after Normalizer in batch {batch_num}.")
+                print(
+                    f"[PipelineRunner] Job {job.id} cancelled after Normalizer in batch {batch_num}."
+                )
                 return {"job_id": job_id_str, "status": "CANCELLED"}
 
             # If batch produced zero clean articles, log and continue replenishing
@@ -182,7 +186,9 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             job.current_step = "COMPLETED"
             job.status = JobStatus.COMPLETED
             job.progress = 100.0
-            print(f"[PipelineRunner] Completed! {clean_count}/{target_count} NormalizedArticles ready.")
+            print(
+                f"[PipelineRunner] Completed! {clean_count}/{target_count} NormalizedArticles ready."
+            )
         elif clean_count > 0:
             reason = "Cạn nguồn bài khả dụng" if is_exhausted else "Chạm hạn mức thử tối đa"
             job.current_step = "COMPLETED"
@@ -193,13 +199,13 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             )
             print(f"[PipelineRunner] Completed with warning: {job.error_message}")
         else:
-            reason = "Cạn nguồn bài khả dụng" if is_exhausted else f"Đã thử tối đa {total_harvested} bài"
+            reason = (
+                "Cạn nguồn bài khả dụng" if is_exhausted else f"Đã thử tối đa {total_harvested} bài"
+            )
             job.current_step = "FAILED"
             job.status = JobStatus.FAILED
             job.progress = 0.0
-            job.error_message = (
-                f"{reason} nhưng không thu được bài hợp lệ nào (do tường lửa nhà xuất bản/bot challenge)."
-            )
+            job.error_message = f"{reason} nhưng không thu được bài hợp lệ nào (do tường lửa nhà xuất bản/bot challenge)."
             print(f"[PipelineRunner] Failed: {job.error_message}")
 
         db.commit()
