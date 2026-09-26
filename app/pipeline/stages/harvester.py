@@ -1,4 +1,5 @@
 import re
+from typing import Any
 
 import httpx
 from sqlalchemy import select
@@ -82,7 +83,7 @@ class HarvesterStage:
         is_exhausted = False
 
         headers = {"User-Agent": f"JSM-Pipeline/1.0 (mailto:{settings.OPENALEX_EMAIL})"}
-        params_base = {
+        params_base: dict[str, Any] = {
             "filter": full_filter,
             "per-page": per_page,
             "mailto": settings.OPENALEX_EMAIL,
@@ -95,7 +96,7 @@ class HarvesterStage:
 
         with httpx.Client(timeout=settings.OPENALEX_TIMEOUT) as client:
             while len(batch_articles) < needed and page <= max_page_limit:
-                params = {**params_base, "page": page}
+                params: dict[str, Any] = {**params_base, "page": page}
                 try:
                     resp = client.get(url, params=params, headers=headers)
                     if resp.status_code != 200:
