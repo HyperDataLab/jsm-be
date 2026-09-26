@@ -11,6 +11,14 @@ class UserCreate(BaseModel):
     password: str = Field(..., min_length=6, description="Plain text password")
 
 
+class UserUpdate(BaseModel):
+    full_name: str | None = Field(
+        None, min_length=2, max_length=255, description="Updated full name"
+    )
+    role: str | None = Field(None, description="Role: student, lecturer, admin")
+    is_active: bool | None = Field(None, description="Active status")
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

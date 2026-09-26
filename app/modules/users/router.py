@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.common.responses.response import SuccessResponse
 from app.core.database import get_db
 from app.modules.users.models import User
-from app.modules.users.schemas import UserCreate, UserResponse
+from app.modules.users.schemas import UserCreate, UserResponse, UserUpdate
 
 router = APIRouter(prefix="/users", tags=["User Management"])
 
@@ -107,6 +107,61 @@ def create_user(
     return SuccessResponse(data=user, message="Tạo tài khoản thành công")
 
 
+@router.patch(
+    "/{user_id}",
+    response_model=SuccessResponse[UserResponse],
+    summary="Update user account details (role, status, full_name)",
+)
+def update_user(
+    user_id: uuid.UUID,
+    req: UserUpdate,
+    db: Session = Depends(get_db),
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Người dùng không tồn tại.",
+        )
+
+    # Validate role if provided
+    if req.role is not None:
+        valid_roles = ["student", "lecturer", "admin"]
+        if req.role.lower() not in valid_roles:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Vai trò không hợp lệ: '{req.role}'. Phải là một trong {valid_roles}.",
+            )
+
+    # Admin safety guard: prevent deactivating or demoting the last active admin
+    is_demoting_or_deactivating_admin = False
+    if user.role == "admin" and user.is_active:
+        if req.is_active is False or (req.role is not None and req.role.lower() != "admin"):
+            is_demoting_or_deactivating_admin = True
+
+    if is_demoting_or_deactivating_admin:
+        active_admins_count = (
+            db.query(User).filter(User.role == "admin", User.is_active.is_(True)).count()
+        )
+        if active_admins_count <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Không thể khóa hoặc hạ quyền Quản trị viên cuối cùng của hệ thống.",
+            )
+
+    # Apply updates
+    if req.full_name is not None:
+        user.full_name = req.full_name
+    if req.role is not None:
+        user.role = req.role.lower()
+    if req.is_active is not None:
+        user.is_active = req.is_active
+
+    db.commit()
+    db.refresh(user)
+    return SuccessResponse(data=user, message="Cập nhật tài khoản thành công")
+
+
 @router.delete(
     "/{user_id}",
     response_model=SuccessResponse[None],
@@ -122,6 +177,18 @@ def delete_user(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Người dùng không tồn tại.",
         )
+
+    # Admin safety guard: prevent deleting the last active admin
+    if user.role == "admin" and user.is_active:
+        active_admins_count = (
+            db.query(User).filter(User.role == "admin", User.is_active.is_(True)).count()
+        )
+        if active_admins_count <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Không thể xóa tài khoản Quản trị viên cuối cùng của hệ thống.",
+            )
+
     db.delete(user)
     db.commit()
     return SuccessResponse(data=None, message="Xóa tài khoản thành công")
