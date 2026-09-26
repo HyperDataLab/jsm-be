@@ -29,7 +29,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         job.progress = 5.0
         db.commit()
 
-        # 1. HARVESTER
+        # 1. HARVESTER: Harvest initial batch
         print("[PipelineRunner] Stage 1: Harvesting metadata...")
         h_count = HarvesterStage.run(db, job)
         db.refresh(job)
@@ -38,95 +38,133 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             return {"job_id": job_id_str, "status": "CANCELLED"}
         job.progress = 10.0
         db.commit()
-        print(f"[PipelineRunner] Harvested {h_count} articles.")
+        print(f"[PipelineRunner] Harvested initial {h_count} articles.")
 
-        # Chunking:
-        # Load harvested articles
-        stmt = (
-            select(JobArticle)
-            .where(JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.HARVESTED)
-            .order_by(JobArticle.created_at.asc())
-        )
-        harvested_articles = list(db.scalars(stmt).all())
-        total_articles = len(harvested_articles)
+        # Determine target articles
+        stmt_existing = select(JobArticle.doi).where(JobArticle.job_id == job.id)
+        seen_dois = set(db.scalars(stmt_existing).all())
+        total_harvested = max(h_count, len(seen_dois))
+
+        if job.configuration and getattr(job.configuration, "target_articles", None):
+            target_count = job.configuration.target_articles
+        else:
+            target_count = total_harvested if total_harvested > 0 else 300
 
         chunk_size = getattr(settings, "PIPELINE_CHUNK_SIZE", 30)
         concurrency = getattr(settings, "PIPELINE_CONCURRENCY", 5)
 
+        # Calculate max budget: allow at least 2x target_count or additional attempts
+        max_budget = max(target_count * 2, total_harvested + target_count)
+
         total_fetched = 0
         total_parsed = 0
         total_normalized = 0
+        clean_count = 0
+        openalex_page = 1 + (total_harvested // 100)
+        is_exhausted = False
+        batch_num = 0
 
-        if total_articles == 0:
-            chunks = []
-        else:
-            chunks = [
-                harvested_articles[i : i + chunk_size] for i in range(0, total_articles, chunk_size)
-            ]
-
-        total_chunks = len(chunks)
         print(
-            f"[PipelineRunner] Processing {total_articles} articles across {total_chunks} chunks "
-            f"(chunk_size={chunk_size}, concurrency={concurrency})..."
+            f"[PipelineRunner] Adaptive Replenishment: Target = {target_count} clean articles "
+            f"(chunk_size={chunk_size}, concurrency={concurrency}, max_budget={max_budget}, total_in_db={total_harvested})..."
         )
 
-        for chunk_idx, chunk in enumerate(chunks):
+        # Initial unprocessed queue from DB
+        stmt_initial = (
+            select(JobArticle)
+            .where(JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.HARVESTED)
+            .order_by(JobArticle.created_at.asc())
+        )
+        harvest_queue = list(db.scalars(stmt_initial).all())
+
+        while clean_count < target_count:
             db.refresh(job)
             if job.status == JobStatus.CANCELLED:
-                print(f"[PipelineRunner] Job {job.id} was cancelled before chunk {chunk_idx + 1}.")
+                print(f"[PipelineRunner] Job {job.id} was cancelled.")
                 return {"job_id": job_id_str, "status": "CANCELLED"}
 
-            current_chunk_num = chunk_idx + 1
+            needed = min(chunk_size, target_count - clean_count)
+
+            # Pull up to `needed` from existing queue
+            batch = []
+            if harvest_queue:
+                batch = harvest_queue[:needed]
+                harvest_queue = harvest_queue[needed:]
+
+            # If queue is empty / short, and budget allows, harvest substitute slice from OpenAlex
+            if len(batch) < needed and not is_exhausted and total_harvested < max_budget:
+                harvest_needed = needed - len(batch)
+                new_articles, seen_dois, openalex_page, is_exhausted = HarvesterStage.harvest_batch(
+                    db=db,
+                    job=job,
+                    needed=harvest_needed,
+                    seen_dois=seen_dois,
+                    start_page=openalex_page,
+                )
+                batch.extend(new_articles)
+                total_harvested += len(new_articles)
+
+            if not batch:
+                print(
+                    f"[PipelineRunner] No more articles available for job {job.id} "
+                    f"(exhausted={is_exhausted}, total_harvested={total_harvested}, clean={clean_count}/{target_count})."
+                )
+                break
+
+            batch_num += 1
             print(
-                f"[PipelineRunner] --- Processing Chunk {current_chunk_num}/{total_chunks} "
-                f"({len(chunk)} articles) ---"
+                f"[PipelineRunner] --- Batch {batch_num}: Processing {len(batch)} articles "
+                f"(Clean: {clean_count}/{target_count}) ---"
             )
 
-            # 2. FETCHER for this chunk
-            job.current_step = f"FETCHING_CHUNK_{current_chunk_num}/{total_chunks}"
+            # 2. FETCHER for this batch
+            job.current_step = f"FETCHING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"
             db.commit()
-            f_count = FetcherStage.run(db, job, articles=chunk, max_workers=concurrency)
+            f_count = FetcherStage.run(db, job, articles=batch, max_workers=concurrency)
             total_fetched += f_count
 
             db.refresh(job)
             if job.status == JobStatus.CANCELLED:
-                print(
-                    f"[PipelineRunner] Job {job.id} was cancelled after Fetcher in chunk {current_chunk_num}."
-                )
+                print(f"[PipelineRunner] Job {job.id} cancelled after Fetcher in batch {batch_num}.")
                 return {"job_id": job_id_str, "status": "CANCELLED"}
 
-            # 3. PARSER for this chunk
-            job.current_step = f"PARSING_CHUNK_{current_chunk_num}/{total_chunks}"
+            # 3. PARSER for this batch
+            job.current_step = f"PARSING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"
             db.commit()
-            p_count = ParserStage.run(db, job, articles=chunk)
+            p_count = ParserStage.run(db, job, articles=batch)
             total_parsed += p_count
 
             db.refresh(job)
             if job.status == JobStatus.CANCELLED:
-                print(
-                    f"[PipelineRunner] Job {job.id} was cancelled after Parser in chunk {current_chunk_num}."
-                )
+                print(f"[PipelineRunner] Job {job.id} cancelled after Parser in batch {batch_num}.")
                 return {"job_id": job_id_str, "status": "CANCELLED"}
 
-            # 4. NORMALIZER for this chunk
-            job.current_step = f"NORMALIZING_CHUNK_{current_chunk_num}/{total_chunks}"
+            # 4. NORMALIZER for this batch
+            job.current_step = f"NORMALIZING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"
             db.commit()
-            n_count = NormalizerStage.run(db, job, articles=chunk)
+            n_count = NormalizerStage.run(db, job, articles=batch)
             total_normalized += n_count
+            clean_count += n_count
 
             db.refresh(job)
             if job.status == JobStatus.CANCELLED:
-                print(
-                    f"[PipelineRunner] Job {job.id} was cancelled after Normalizer in chunk {current_chunk_num}."
-                )
+                print(f"[PipelineRunner] Job {job.id} cancelled after Normalizer in batch {batch_num}.")
                 return {"job_id": job_id_str, "status": "CANCELLED"}
 
-            # Incremental progress: 10% to 90%
-            chunk_progress = 10.0 + (float(current_chunk_num) / float(total_chunks)) * 80.0
+            # If batch produced zero clean articles, log and continue replenishing
+            if n_count == 0:
+                print(
+                    f"[PipelineRunner] Batch {batch_num}: 0/{len(batch)} clean articles. "
+                    f"Continuing to replenish from OpenAlex (Total clean: {clean_count}/{target_count})..."
+                )
+
+            # Incremental progress: 10% to 95%
+            chunk_progress = 10.0 + min(85.0, (float(clean_count) / float(target_count)) * 85.0)
             job.progress = round(chunk_progress, 1)
             db.commit()
             print(
-                f"[PipelineRunner] Chunk {current_chunk_num}/{total_chunks} committed. Progress: {job.progress}%."
+                f"[PipelineRunner] Batch {batch_num} committed. "
+                f"Clean: {clean_count}/{target_count} ({job.progress}%)."
             )
 
         # 5. AUTO CLEANUP RAW FILES (Zero-Disk Footprint)
@@ -139,19 +177,37 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                 f"[PipelineRunner] Zero-disk cleanup completed ({cleaned} raw files removed from MinIO)."
             )
 
-        job.current_step = "COMPLETED"
-        job.status = JobStatus.COMPLETED
-        job.progress = 100.0
         job.completed_at = datetime.now(UTC)
+        if clean_count >= target_count:
+            job.current_step = "COMPLETED"
+            job.status = JobStatus.COMPLETED
+            job.progress = 100.0
+            print(f"[PipelineRunner] Completed! {clean_count}/{target_count} NormalizedArticles ready.")
+        elif clean_count > 0:
+            reason = "Cạn nguồn bài khả dụng" if is_exhausted else "Chạm hạn mức thử tối đa"
+            job.current_step = "COMPLETED"
+            job.status = JobStatus.COMPLETED
+            job.progress = 100.0
+            job.error_message = (
+                f"{reason}: Thu thập và chuẩn hóa thành công {clean_count}/{target_count} bài."
+            )
+            print(f"[PipelineRunner] Completed with warning: {job.error_message}")
+        else:
+            reason = "Cạn nguồn bài khả dụng" if is_exhausted else f"Đã thử tối đa {total_harvested} bài"
+            job.current_step = "FAILED"
+            job.status = JobStatus.FAILED
+            job.progress = 0.0
+            job.error_message = (
+                f"{reason} nhưng không thu được bài hợp lệ nào (do tường lửa nhà xuất bản/bot challenge)."
+            )
+            print(f"[PipelineRunner] Failed: {job.error_message}")
+
         db.commit()
-        print(
-            f"[PipelineRunner] Completed! {total_normalized} NormalizedArticles ready for Member 3."
-        )
 
         return {
             "job_id": job_id_str,
             "status": "COMPLETED",
-            "harvested": h_count,
+            "harvested": total_harvested,
             "fetched": total_fetched,
             "parsed": total_parsed,
             "normalized": total_normalized,

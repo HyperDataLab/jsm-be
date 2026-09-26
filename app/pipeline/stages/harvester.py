@@ -36,12 +36,10 @@ class HarvesterStage:
         return True
 
     @classmethod
-    def run(cls, db: Session, job: AnalysisJob) -> int:
+    def _build_openalex_filter(cls, job: AnalysisJob) -> str:
         config = job.configuration
         journal = job.journal
 
-        # Build OpenAlex filter
-        # Prefer openalex_id, otherwise use ISSN
         source_filter = ""
         if journal.openalex_id:
             clean_source_id = journal.openalex_id.split("/")[-1]
@@ -49,26 +47,39 @@ class HarvesterStage:
         elif journal.issn_l:
             source_filter = f"primary_location.source.issn:{journal.issn_l}"
 
-        year_filter = f"publication_year:{config.year_from}-{config.year_to}"
+        year_from = config.year_from if config else 2020
+        year_to = config.year_to if config else 2024
+        year_filter = f"publication_year:{year_from}-{year_to}"
         type_filter = "type:article"
-        full_filter = (
+        return (
             f"{source_filter},{year_filter},{type_filter}"
             if source_filter
             else f"{year_filter},{type_filter}"
         )
 
-        url = f"{settings.OPENALEX_BASE_URL}/works"
-        target_count = config.target_articles
-        page = 1
-        per_page = min(100, target_count)
-        harvested_count = 0
-        seen_dois = set()
+    @classmethod
+    def harvest_batch(
+        cls,
+        db: Session,
+        job: AnalysisJob,
+        needed: int,
+        seen_dois: set[str],
+        start_page: int = 1,
+        max_page_limit: int = 50,
+    ) -> tuple[list[JobArticle], set[str], int, bool]:
+        """Harvest up to `needed` unique research articles starting from `start_page`.
 
-        # Existing DOIs for this job to ensure idempotency
-        existing_dois = set(
-            db.scalars(select(JobArticle.doi).where(JobArticle.job_id == job.id)).all()
-        )
-        seen_dois.update(existing_dois)
+        Returns: (batch_articles, updated_seen_dois, next_page_cursor, is_exhausted)
+        """
+        if needed <= 0:
+            return [], seen_dois, start_page, False
+
+        full_filter = cls._build_openalex_filter(job)
+        url = f"{settings.OPENALEX_BASE_URL}/works"
+        page = start_page
+        per_page = min(100, max(needed, 25))
+        batch_articles: list[JobArticle] = []
+        is_exhausted = False
 
         headers = {"User-Agent": f"JSM-Pipeline/1.0 (mailto:{settings.OPENALEX_EMAIL})"}
         params_base = {
@@ -80,15 +91,25 @@ class HarvesterStage:
         if settings.OPENALEX_API_KEY:
             params_base["api_key"] = settings.OPENALEX_API_KEY
 
+        journal = job.journal
+
         with httpx.Client(timeout=settings.OPENALEX_TIMEOUT) as client:
-            while len(seen_dois) < target_count:
+            while len(batch_articles) < needed and page <= max_page_limit:
                 params = {**params_base, "page": page}
-                resp = client.get(url, params=params, headers=headers)
-                if resp.status_code != 200:
+                try:
+                    resp = client.get(url, params=params, headers=headers)
+                    if resp.status_code != 200:
+                        is_exhausted = True
+                        break
+                    data = resp.json()
+                except Exception as e:
+                    print(f"[HarvesterStage] Error fetching OpenAlex page {page}: {e}")
+                    is_exhausted = True
                     break
-                data = resp.json()
+
                 results = data.get("results", [])
                 if not results:
+                    is_exhausted = True
                     break
 
                 for item in results:
@@ -97,9 +118,7 @@ class HarvesterStage:
                     pub_year = item.get("publication_year")
                     article_type = item.get("type", "article")
 
-                    if not doi:
-                        continue
-                    if doi in seen_dois:
+                    if not doi or doi in seen_dois:
                         continue
                     if not cls.is_valid_research_article(title, article_type):
                         continue
@@ -133,14 +152,28 @@ class HarvesterStage:
                     )
                     db.add(article)
                     seen_dois.add(doi)
-                    harvested_count += 1
+                    batch_articles.append(article)
 
-                    if len(seen_dois) >= target_count:
+                    if len(batch_articles) >= needed:
                         break
 
                 page += 1
-                if page > 10:  # Safety boundary
-                    break
 
         db.commit()
-        return harvested_count
+        return batch_articles, seen_dois, page, is_exhausted
+
+    @classmethod
+    def run(cls, db: Session, job: AnalysisJob) -> int:
+        target_count = job.configuration.target_articles if job.configuration else 300
+        existing_dois = set(
+            db.scalars(select(JobArticle.doi).where(JobArticle.job_id == job.id)).all()
+        )
+        articles, _, _, _ = cls.harvest_batch(
+            db=db,
+            job=job,
+            needed=target_count,
+            seen_dois=existing_dois,
+            start_page=1,
+            max_page_limit=10,
+        )
+        return len(articles)
