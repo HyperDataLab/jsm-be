@@ -12,7 +12,9 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    full_name: str | None = Field(None, min_length=2, max_length=255, description="Updated full name")
+    full_name: str | None = Field(
+        None, min_length=2, max_length=255, description="Updated full name"
+    )
     role: str | None = Field(None, description="Role: student, lecturer, admin")
     is_active: bool | None = Field(None, description="Active status")
 

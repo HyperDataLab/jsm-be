@@ -141,9 +141,7 @@ def update_user(
 
     if is_demoting_or_deactivating_admin:
         active_admins_count = (
-            db.query(User)
-            .filter(User.role == "admin", User.is_active.is_(True))
-            .count()
+            db.query(User).filter(User.role == "admin", User.is_active.is_(True)).count()
         )
         if active_admins_count <= 1:
             raise HTTPException(
@@ -183,9 +181,7 @@ def delete_user(
     # Admin safety guard: prevent deleting the last active admin
     if user.role == "admin" and user.is_active:
         active_admins_count = (
-            db.query(User)
-            .filter(User.role == "admin", User.is_active.is_(True))
-            .count()
+            db.query(User).filter(User.role == "admin", User.is_active.is_(True)).count()
         )
         if active_admins_count <= 1:
             raise HTTPException(
@@ -196,4 +192,3 @@ def delete_user(
     db.delete(user)
     db.commit()
     return SuccessResponse(data=None, message="Xóa tài khoản thành công")
-
