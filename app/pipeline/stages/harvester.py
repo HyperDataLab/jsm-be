@@ -124,13 +124,24 @@ class HarvesterStage:
                     if not cls.is_valid_research_article(title, article_type):
                         continue
 
-                    # Extract OA URL
+                    # Extract OA URL (avoiding graphical abstract images)
                     best_oa = item.get("best_oa_location") or {}
-                    oa_url = (
-                        best_oa.get("pdf_url")
-                        or best_oa.get("landing_page_url")
-                        or item.get("open_access", {}).get("oa_url")
-                    )
+                    candidate_urls = [
+                        best_oa.get("pdf_url"),
+                        best_oa.get("landing_page_url"),
+                        item.get("open_access", {}).get("oa_url"),
+                    ]
+                    for loc in item.get("locations", []):
+                        if loc.get("pdf_url"):
+                            candidate_urls.append(loc["pdf_url"])
+                        if loc.get("landing_page_url"):
+                            candidate_urls.append(loc["landing_page_url"])
+
+                    oa_url = None
+                    for u in candidate_urls:
+                        if u and not any(u.lower().split("?")[0].endswith(ext) for ext in [".jpg", ".jpeg", ".png", ".gif", ".webp"]):
+                            oa_url = u
+                            break
                     license_str = best_oa.get("license")
 
                     # Bibliographic info
