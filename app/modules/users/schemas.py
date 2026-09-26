@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 class UserCreate(BaseModel):
     email: EmailStr = Field(..., description="Email address of the user")
     full_name: str = Field(..., min_length=2, max_length=255, description="Full name of user")
-    role: str = Field("student", description="Role: student, lecturer, admin")
+    role: str = Field("USER", description="Role: ADMIN or USER")
     password: str = Field(..., min_length=6, description="Plain text password")
 
 

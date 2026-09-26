@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.common.responses.response import SuccessResponse
 from app.core.database import get_db
+from app.core.dependencies import get_current_user, require_admin
 from app.modules.users.models import User
 from app.modules.users.schemas import UserCreate, UserResponse
 
@@ -24,42 +25,45 @@ def _ensure_initial_users(db: Session) -> None:
             User(
                 email="admin@jsm.edu.vn",
                 full_name="Quản trị viên Hệ thống",
-                role="admin",
+                role="ADMIN",
                 password_hash=_hash_pw("Admin@123"),
             ),
             User(
                 email="an.nguyen@lab.edu.vn",
                 full_name="PGS. TS. Nguyễn Văn An",
-                role="lecturer",
-                password_hash=_hash_pw("Lecturer@123"),
+                role="USER",
+                password_hash=_hash_pw("User@123"),
             ),
             User(
                 email="bich.tran@lab.edu.vn",
                 full_name="TS. Trần Thị Bích",
-                role="lecturer",
-                password_hash=_hash_pw("Lecturer@123"),
+                role="USER",
+                password_hash=_hash_pw("User@123"),
             ),
             User(
                 email="nam.lh21@student.edu.vn",
                 full_name="Lê Hoàng Nam",
-                role="student",
-                password_hash=_hash_pw("Student@123"),
-            ),
-            User(
-                email="trang.pt21@student.edu.vn",
-                full_name="Phạm Thu Trang",
-                role="student",
-                password_hash=_hash_pw("Student@123"),
-            ),
-            User(
-                email="huy.dq22@student.edu.vn",
-                full_name="Đặng Quốc Huy",
-                role="student",
-                password_hash=_hash_pw("Student@123"),
+                role="USER",
+                password_hash=_hash_pw("User@123"),
             ),
         ]
         db.add_all(initial)
         db.commit()
+
+
+@router.get(
+    "/me",
+    response_model=SuccessResponse[UserResponse],
+    summary="Get current logged in user information and role",
+)
+def get_me(
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Returns the currently authenticated user's profile and role.
+    This also automatically synchronizes SSO profile with the database.
+    """
+    return SuccessResponse(data=current_user, message="Retrieved current user profile")
 
 
 @router.get(
@@ -70,6 +74,7 @@ def _ensure_initial_users(db: Session) -> None:
 def list_users(
     role: Annotated[str | None, Query(description="Filter by role")] = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
 ):
     _ensure_initial_users(db)
     query = db.query(User).order_by(User.created_at.desc())
@@ -88,6 +93,7 @@ def list_users(
 def create_user(
     req: UserCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
 ):
     existing = db.query(User).filter(User.email == req.email.lower()).first()
     if existing:
@@ -98,7 +104,7 @@ def create_user(
     user = User(
         email=req.email.lower(),
         full_name=req.full_name,
-        role=req.role,
+        role=req.role.upper(),
         password_hash=_hash_pw(req.password),
     )
     db.add(user)
@@ -115,6 +121,7 @@ def create_user(
 def delete_user(
     user_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
 ):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:

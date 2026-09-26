@@ -35,11 +35,12 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "jsm_db"
     POSTGRES_PORT: int = 5432
 
-    # ── 4. Security & JWT ─────────────────────────────────────────
+    # ── 4. Security & JWT & SSO ───────────────────────────────────
     SECRET_KEY: str = "dev-secret-key-do-not-use-in-production"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    SSO_ISSUER_URL: str = "https://auth-api.hyperdatalab.org"
 
     # ── 5. CORS ───────────────────────────────────────────────────
     CORS_ORIGINS: list[str] = [
