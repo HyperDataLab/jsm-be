@@ -1430,7 +1430,7 @@ class StudentManuscriptService:
         # 3. Load style profile metrics for each journal
         from app.modules.journals.models import JobArticle
 
-        recommendations = []
+        recommendations: list[dict[str, Any]] = []
 
         for j, cfg in eligible_journals:
             # Query empirical articles normalized for this journal
@@ -1689,7 +1689,11 @@ class StudentManuscriptService:
             )
 
         # Sort recommendations descending by compatibility score
-        recommendations.sort(key=lambda x: float(x.get("compatibility_score") or 0.0), reverse=True)
+        def _get_score(rec: dict[str, Any]) -> float:
+            score_val = rec.get("compatibility_score")
+            return float(score_val) if isinstance(score_val, (int, float, str)) else 0.0
+
+        recommendations.sort(key=_get_score, reverse=True)
         for idx, rec in enumerate(recommendations):
             rec["rank"] = idx + 1
 
