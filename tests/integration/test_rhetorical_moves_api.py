@@ -51,7 +51,7 @@ def test_predict_batch_sentences(client: TestClient):
 
 
 def test_predict_batch_empty_sentences(client: TestClient):
-    payload = {"sentences": []}
+    payload: dict[str, list[str]] = {"sentences": []}
     response = client.post("/api/v1/rhetorical-moves/predict-batch", json=payload)
     assert response.status_code in [400, 422]
 

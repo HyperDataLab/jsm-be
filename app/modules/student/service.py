@@ -1057,7 +1057,8 @@ class StudentManuscriptService:
         # 3. Missing Gap check
         warnings = result_dict.get("warnings") or []
         for w in warnings:
-            w_id = (w.get("id") if isinstance(w, dict) else getattr(w, "id", "")).upper()
+            w_id_val = w.get("id") if isinstance(w, dict) else getattr(w, "id", "")
+            w_id = str(w_id_val).upper() if w_id_val else ""
             if "GAP" in w_id:
                 count += 1
                 break
@@ -1070,8 +1071,10 @@ class StudentManuscriptService:
 
         # 5. Additional HIGH/CRITICAL warnings not already accounted for
         for w in warnings:
-            sev = (w.get("severity") if isinstance(w, dict) else getattr(w, "severity", "")).upper()
-            w_id = (w.get("id") if isinstance(w, dict) else getattr(w, "id", "")).upper()
+            sev_val = w.get("severity") if isinstance(w, dict) else getattr(w, "severity", "")
+            sev = str(sev_val).upper() if sev_val else ""
+            w_id_val = w.get("id") if isinstance(w, dict) else getattr(w, "id", "")
+            w_id = str(w_id_val).upper() if w_id_val else ""
             if sev in ("HIGH", "CRITICAL") and "GAP" not in w_id:
                 count += 1
 
@@ -1335,7 +1338,8 @@ class StudentManuscriptService:
             warnings = snap.get("warnings") or []
             has_research_gap = True
             for w in warnings:
-                w_id = (w.get("id") if isinstance(w, dict) else getattr(w, "id", "")).upper()
+                w_id_val = w.get("id") if isinstance(w, dict) else getattr(w, "id", "")
+                w_id = str(w_id_val).upper() if w_id_val else ""
                 if "GAP" in w_id:
                     has_research_gap = False
                     break
@@ -1343,6 +1347,10 @@ class StudentManuscriptService:
             total_words = 2500
             total_sentences = int(total_words / max(1.0, user_median))
         else:
+            if not file_bytes:
+                raise BadRequestException(
+                    "Vui lòng tải lên tệp bản thảo hoặc cung cấp mã đánh giá lịch sử."
+                )
             raw_text = cls.extract_text_from_file(file_bytes, filename or "manuscript.txt")
             if not raw_text.strip():
                 raise BadRequestException("Tệp bản thảo trống hoặc không thể trích xuất văn bản.")
@@ -1588,8 +1596,8 @@ class StudentManuscriptService:
                 "EPISTEMIC_STYLE": epistemic_score,
                 "RHETORICAL_MOVES": rhetorical_score,
             }
-            strongest_dim = max(dims_map, key=dims_map.get)
-            weakest_dim = min(dims_map, key=dims_map.get)
+            strongest_dim = max(dims_map, key=lambda k: dims_map[k])
+            weakest_dim = min(dims_map, key=lambda k: dims_map[k])
 
             check_result_dict = {
                 "suitability_score": overall_score,
@@ -1681,7 +1689,7 @@ class StudentManuscriptService:
             )
 
         # Sort recommendations descending by compatibility score
-        recommendations.sort(key=lambda x: x["compatibility_score"], reverse=True)
+        recommendations.sort(key=lambda x: float(x.get("compatibility_score") or 0.0), reverse=True)
         for idx, rec in enumerate(recommendations):
             rec["rank"] = idx + 1
 

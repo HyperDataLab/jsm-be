@@ -1,3 +1,4 @@
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -11,6 +12,7 @@ def test_users_crud_lifecycle_and_admin_protection(client: TestClient, db_sessio
     db_session.commit()
     db_session.refresh(admin)
 
+    assert isinstance(client.app, FastAPI)
     client.app.dependency_overrides[get_current_user] = lambda: admin
     client.app.dependency_overrides[require_admin] = lambda: admin
     client.headers["Authorization"] = "Bearer test"
