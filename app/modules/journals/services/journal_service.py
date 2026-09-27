@@ -18,7 +18,37 @@ class JournalService:
         stmt = select(Journal).where(Journal.openalex_id == req.openalex_id)
         journal = db.scalar(stmt)
         if journal:
+            updated = False
+            if req.works_count and (not journal.works_count or journal.works_count == 0):
+                journal.works_count = req.works_count
+                updated = True
+            if req.cited_by_count and (not journal.cited_by_count or journal.cited_by_count == 0):
+                journal.cited_by_count = req.cited_by_count
+                updated = True
+            if req.field and not journal.field:
+                journal.field = req.field
+                updated = True
+            if updated:
+                db.commit()
+                db.refresh(journal)
             return journal
+
+        works_count = req.works_count
+        cited_by_count = req.cited_by_count
+        if (works_count == 0 or cited_by_count == 0) and req.issn_l:
+            try:
+                import httpx
+                from app.core.config import settings
+                url = f"https://api.openalex.org/sources?filter=issn:{req.issn_l}&mailto={settings.OPENALEX_EMAIL}"
+                r = httpx.get(url, timeout=4.0)
+                if r.status_code == 200:
+                    results = r.json().get("results", [])
+                    if results:
+                        src_data = results[0]
+                        works_count = works_count or src_data.get("works_count", 0)
+                        cited_by_count = cited_by_count or src_data.get("cited_by_count", 0)
+            except Exception:
+                pass
 
         journal = Journal(
             openalex_id=req.openalex_id,
@@ -27,8 +57,8 @@ class JournalService:
             issns=req.issns,
             publisher=req.publisher,
             homepage_url=req.homepage_url,
-            works_count=req.works_count,
-            cited_by_count=req.cited_by_count,
+            works_count=works_count,
+            cited_by_count=cited_by_count,
             field=req.field,
         )
         db.add(journal)

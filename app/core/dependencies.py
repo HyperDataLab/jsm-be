@@ -41,11 +41,21 @@ def get_token_from_header(authorization: str = Header(...)) -> str:
     return authorization.removeprefix("Bearer ").strip()
 
 
+def get_optional_token_from_header(authorization: str | None = Header(default=None)) -> str | None:
+    """
+    Extract Bearer token from Authorization header if present, otherwise returns None.
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    return authorization.removeprefix("Bearer ").strip()
+
+
+
 def fetch_sso_user_profile(token: str) -> dict[str, Any]:
     """
     Validate the SSO token with Central SSO userinfo endpoint.
-    If the SSO server is reachable, verifies the token directly with SSO.
-    Falls back to decoding token claims for development/offline testing.
+    If the SSO server is reachable and recognizes the token, returns user profile.
+    Falls back to decoding token claims for development/mock/offline testing.
     """
     # 1. Try Central SSO userinfo endpoint if configured
     if settings.SSO_ISSUER_URL:
@@ -60,10 +70,6 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
                     data = res.json()
                     if isinstance(data, dict):
                         return data
-                elif res.status_code in (401, 403):
-                    raise UnauthorizedException(detail="Token SSO không hợp lệ hoặc đã hết hạn")
-        except UnauthorizedException:
-            raise
         except Exception as e:
             logger.debug(f"SSO endpoint call unreachable or error: {e}. Attempting fallback.")
 
@@ -174,6 +180,65 @@ def get_current_user(
     return user
 
 
+def get_optional_current_user(
+    token: str | None = Depends(get_optional_token_from_header),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """
+    Optional authentication: returns User if valid Bearer token provided, None otherwise.
+    """
+    if not token:
+        return None
+    try:
+        profile = fetch_sso_user_profile(token)
+        email = profile.get("email")
+        if not email:
+            sub = profile.get("sub") or profile.get("id")
+            if not sub:
+                return None
+            email = f"{sub}@sso.user"
+
+        email = str(email).strip().lower()
+        full_name = (
+            profile.get("name")
+            or profile.get("full_name")
+            or profile.get("preferred_username")
+            or email.split("@")[0]
+        )
+        assigned_role = resolve_role_from_sso(profile)
+
+        user = db.query(User).filter(User.email == email).first()
+        if not user:
+            user = User(
+                email=email,
+                full_name=full_name,
+                role=assigned_role,
+                is_active=True,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        else:
+            updated = False
+            if full_name and user.full_name != full_name:
+                user.full_name = full_name
+                updated = True
+            if user.role != assigned_role:
+                user.role = assigned_role
+                updated = True
+            if updated:
+                db.commit()
+                db.refresh(user)
+
+        if not user.is_active:
+            return None
+
+        return user
+    except Exception as e:
+        logger.debug(f"Optional user auth failed: {e}")
+        return None
+
+
 def get_current_user_id(current_user: User = Depends(get_current_user)) -> str:
     """Extract current user ID from the authenticated user model."""
     return str(current_user.id)
@@ -189,4 +254,5 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
     if current_user.role.upper() != "ADMIN":
         raise ForbiddenException(detail="Yêu cầu quyền Quản trị viên (ADMIN) để thực hiện thao tác này.")
     return current_user
+
 
