@@ -14,13 +14,15 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.modules.journals.models import Journal, JournalConfiguration
-from app.modules.nlp.schemas.normalized_article import NormalizedArticle, Section, SectionType, Sentence
+from app.modules.nlp.schemas.normalized_article import (
+    NormalizedArticle,
+    Section,
+    SectionType,
+    Sentence,
+)
 from app.modules.nlp.services.feature_service import FeatureExtractorService
 from app.modules.student.models import ManuscriptEvaluation
 from app.modules.student.schemas import (
-    EvaluationDetailSchema,
-    EvaluationHistoryItemSchema,
-    EvaluationHistoryResponseSchema,
     ExemplarItemSchema,
     FeatureComparisonSchema,
     ManuscriptCheckResultResponse,
@@ -115,7 +117,7 @@ class StudentManuscriptService:
                 combined = "\n\n".join(extracted_pages).strip()
                 if combined:
                     return combined
-            except Exception as e:
+            except Exception:
                 # If PDF extraction fails, fallback to utf-8 decode
                 pass
 
@@ -172,9 +174,7 @@ class StudentManuscriptService:
         if len(sections_map) <= 1:
             all_text = " ".join(lines)
             raw_sentences = [
-                s.strip()
-                for s in _SENTENCE_SPLIT_REGEX.split(all_text)
-                if len(s.strip()) > 3
+                s.strip() for s in _SENTENCE_SPLIT_REGEX.split(all_text) if len(s.strip()) > 3
             ]
             if len(raw_sentences) >= 4:
                 n = len(raw_sentences)
@@ -236,8 +236,9 @@ class StudentManuscriptService:
         user_id: uuid.UUID | None = None,
     ):
         import time
+
         import numpy as np
-        
+
         try:
             # Stage 1: Document Preparation
             yield {
@@ -245,20 +246,20 @@ class StudentManuscriptService:
                 "stage": "DOCUMENT_PREPARATION",
                 "stageIndex": 1,
                 "totalStages": 7,
-                "message": "Reading manuscript and decoding content..."
+                "message": "Reading manuscript and decoding content...",
             }
             time.sleep(0.3)
-            
+
             raw_text = cls.extract_text_from_file(file_bytes, filename)
             if not raw_text.strip():
                 yield {
                     "event": "analysis.failed",
                     "stage": "DOCUMENT_PREPARATION",
                     "progress": 14,
-                    "message": "The manuscript is empty or contains no readable text."
+                    "message": "The manuscript is empty or contains no readable text.",
                 }
                 return
-                
+
             yield {
                 "event": "stage.completed",
                 "stage": "DOCUMENT_PREPARATION",
@@ -266,23 +267,23 @@ class StudentManuscriptService:
                 "totalStages": 7,
                 "progress": 14,
                 "message": "Document loaded successfully",
-                "detail": f"{len(file_bytes)} bytes processed"
+                "detail": f"{len(file_bytes)} bytes processed",
             }
             time.sleep(0.2)
-            
+
             # Stage 2: Structure Extraction
             yield {
                 "event": "stage.started",
                 "stage": "STRUCTURE_EXTRACTION",
                 "stageIndex": 2,
                 "totalStages": 7,
-                "message": "Detecting academic sections and sentence boundaries..."
+                "message": "Detecting academic sections and sentence boundaries...",
             }
             time.sleep(0.3)
-            
+
             article = cls.parse_manuscript(raw_text, filename)
             sec_names = [s.type.value.capitalize() for s in article.sections]
-            
+
             yield {
                 "event": "stage.completed",
                 "stage": "STRUCTURE_EXTRACTION",
@@ -290,10 +291,10 @@ class StudentManuscriptService:
                 "totalStages": 7,
                 "progress": 28,
                 "message": f"{len(article.sections)} sections detected",
-                "detail": " · ".join(sec_names)
+                "detail": " · ".join(sec_names),
             }
             time.sleep(0.2)
-            
+
             # Stage 3: Linguistic Analysis
             yield {
                 "event": "stage.started",
@@ -305,13 +306,13 @@ class StudentManuscriptService:
                     {"name": "Sentence length", "status": "PROCESSING"},
                     {"name": "Passive voice", "status": "PENDING"},
                     {"name": "Author voice", "status": "PENDING"},
-                    {"name": "Epistemic markers", "status": "PENDING"}
-                ]
+                    {"name": "Epistemic markers", "status": "PENDING"},
+                ],
             }
             time.sleep(0.2)
-            
+
             features = FeatureExtractorService.extract_features(article)
-            
+
             all_lengths: list[int] = []
             total_user_sentences = 0
             total_user_words = 0
@@ -321,14 +322,16 @@ class StudentManuscriptService:
             sum_booster_rate = 0.0
             num_sections = max(1, len(features.sections))
 
-            for sec_name, sec_feat in features.sections.items():
+            for _sec_name, sec_feat in features.sections.items():
                 total_user_sentences += sec_feat.total_sentences
                 total_user_words += sec_feat.total_words
                 sum_passive_share += sec_feat.passive_share
                 sum_we_share += sec_feat.we_subject_share
                 sum_hedge_rate += sec_feat.hedge_rate_per_1k
                 sum_booster_rate += sec_feat.booster_rate_per_1k
-                all_lengths.extend([int(sec_feat.sentence_length.p50)] * max(1, sec_feat.total_sentences))
+                all_lengths.extend(
+                    [int(sec_feat.sentence_length.p50)] * max(1, sec_feat.total_sentences)
+                )
 
             user_passive_rate = round((sum_passive_share / num_sections) * 100.0, 1)
             user_we_rate = round((sum_we_share / num_sections) * 100.0, 1)
@@ -339,7 +342,7 @@ class StudentManuscriptService:
                 user_median = round(float(np.median(all_lengths)), 1)
             else:
                 user_median = 20.0
-                
+
             yield {
                 "event": "stage.completed",
                 "stage": "LINGUISTIC_ANALYSIS",
@@ -352,11 +355,11 @@ class StudentManuscriptService:
                     {"name": "Sentence length", "status": "COMPLETED"},
                     {"name": "Passive voice", "status": "COMPLETED"},
                     {"name": "Author voice", "status": "COMPLETED"},
-                    {"name": "Epistemic markers", "status": "COMPLETED"}
-                ]
+                    {"name": "Epistemic markers", "status": "COMPLETED"},
+                ],
             }
             time.sleep(0.2)
-            
+
             # Stage 4: Rhetorical Move Analysis
             yield {
                 "event": "stage.started",
@@ -367,11 +370,11 @@ class StudentManuscriptService:
                 "subtasks": [
                     {"name": "Problem Framing", "status": "PROCESSING"},
                     {"name": "Research Gap", "status": "PENDING"},
-                    {"name": "Methodology", "status": "PENDING"}
-                ]
+                    {"name": "Methodology", "status": "PENDING"},
+                ],
             }
             time.sleep(0.3)
-            
+
             has_research_gap = False
             intro_text = ""
             for sec in article.sections:
@@ -382,7 +385,7 @@ class StudentManuscriptService:
                 if marker in intro_text:
                     has_research_gap = True
                     break
-                    
+
             yield {
                 "event": "stage.completed",
                 "stage": "RHETORICAL_ANALYSIS",
@@ -394,11 +397,11 @@ class StudentManuscriptService:
                 "subtasks": [
                     {"name": "Problem Framing", "status": "COMPLETED"},
                     {"name": "Research Gap", "status": "COMPLETED"},
-                    {"name": "Methodology", "status": "COMPLETED"}
-                ]
+                    {"name": "Methodology", "status": "COMPLETED"},
+                ],
             }
             time.sleep(0.2)
-            
+
             # Stage 5: Journal Comparison
             yield {
                 "event": "stage.started",
@@ -409,11 +412,11 @@ class StudentManuscriptService:
                 "subtasks": [
                     {"name": "Section structure", "status": "PROCESSING"},
                     {"name": "Linguistic style", "status": "PENDING"},
-                    {"name": "Rhetorical profile", "status": "PENDING"}
-                ]
+                    {"name": "Rhetorical profile", "status": "PENDING"},
+                ],
             }
             time.sleep(0.2)
-            
+
             journal_median = 21.8
             journal_p10 = 14.0
             journal_p90 = 32.5
@@ -426,28 +429,33 @@ class StudentManuscriptService:
             if db and target_journal_id:
                 try:
                     import uuid
+
                     parsed_uuid = uuid.UUID(str(target_journal_id).strip())
                     j = db.query(Journal).filter_by(id=parsed_uuid).first()
                     if j:
                         journal_title = j.title
                 except Exception:
                     try:
-                        j = db.query(Journal).filter(
-                            (Journal.openalex_id == str(target_journal_id).strip()) |
-                            (Journal.title.ilike(f"%{str(target_journal_id).strip()}%"))
-                        ).first()
+                        j = (
+                            db.query(Journal)
+                            .filter(
+                                (Journal.openalex_id == str(target_journal_id).strip())
+                                | (Journal.title.ilike(f"%{str(target_journal_id).strip()}%"))
+                            )
+                            .first()
+                        )
                         if j:
                             journal_title = j.title
                     except Exception:
                         pass
-                        
+
             if user_median < journal_p10:
                 length_status = "TOO_SHORT"
             elif user_median > journal_p90:
                 length_status = "TOO_LONG"
             else:
                 length_status = "WITHIN_RANGE"
-                
+
             yield {
                 "event": "stage.completed",
                 "stage": "JOURNAL_COMPARISON",
@@ -459,41 +467,47 @@ class StudentManuscriptService:
                 "subtasks": [
                     {"name": "Section structure", "status": "COMPLETED"},
                     {"name": "Linguistic style", "status": "COMPLETED"},
-                    {"name": "Rhetorical profile", "status": "COMPLETED"}
-                ]
+                    {"name": "Rhetorical profile", "status": "COMPLETED"},
+                ],
             }
             time.sleep(0.2)
-            
+
             # Stage 6: Compatibility Scoring
             yield {
                 "event": "stage.started",
                 "stage": "COMPATIBILITY_SCORING",
                 "stageIndex": 6,
                 "totalStages": 7,
-                "message": "Calculating weighted multi-factor compatibility index..."
+                "message": "Calculating weighted multi-factor compatibility index...",
             }
             time.sleep(0.3)
-            
+
             section_scores: dict[str, float] = {}
             intro_score = 90.0
-            if not has_research_gap: intro_score -= 18.0
-            if length_status != "WITHIN_RANGE": intro_score -= 7.0
+            if not has_research_gap:
+                intro_score -= 18.0
+            if length_status != "WITHIN_RANGE":
+                intro_score -= 7.0
             section_scores["Introduction"] = max(40.0, round(intro_score, 1))
 
             methods_score = 88.0
             passive_diff = abs(user_passive_rate - journal_passive_rate)
-            if passive_diff > 15: methods_score -= 12.0
-            elif passive_diff > 8: methods_score -= 6.0
+            if passive_diff > 15:
+                methods_score -= 12.0
+            elif passive_diff > 8:
+                methods_score -= 6.0
             section_scores["Methods"] = max(40.0, round(methods_score, 1))
 
             results_score = 91.0
             booster_diff = abs(user_booster_rate - journal_booster_rate)
-            if booster_diff > 5: results_score -= 9.0
+            if booster_diff > 5:
+                results_score -= 9.0
             section_scores["Results"] = max(40.0, round(results_score, 1))
 
             discussion_score = 86.0
             hedge_diff = abs(user_hedge_rate - journal_hedge_rate)
-            if hedge_diff > 8: discussion_score -= 10.0
+            if hedge_diff > 8:
+                discussion_score -= 10.0
             section_scores["Discussion"] = max(40.0, round(discussion_score, 1))
 
             avg_score = sum(section_scores.values()) / len(section_scores)
@@ -517,7 +531,7 @@ class StudentManuscriptService:
                     f"Bản thảo có độ lệch đáng kể ({suitability_score}/100) so với chuẩn phong cách của {journal_title}. "
                     "Khuyến nghị rà soát lại cấu trúc lập luận và mức độ cân bằng giọng văn học thuật."
                 )
-                
+
             yield {
                 "event": "stage.completed",
                 "stage": "COMPATIBILITY_SCORING",
@@ -525,20 +539,20 @@ class StudentManuscriptService:
                 "totalStages": 7,
                 "progress": 86,
                 "message": f"Compatibility index calculated: {suitability_score}/100",
-                "detail": "Weighted multi-factor score synthesized"
+                "detail": "Weighted multi-factor score synthesized",
             }
             time.sleep(0.2)
-            
+
             # Stage 7: Generating Recommendations
             yield {
                 "event": "stage.started",
                 "stage": "RECOMMENDATION_GENERATION",
                 "stageIndex": 7,
                 "totalStages": 7,
-                "message": "Synthesizing prioritized improvement items..."
+                "message": "Synthesizing prioritized improvement items...",
             }
             time.sleep(0.3)
-            
+
             warnings: list[WarningItemSchema] = []
             if not has_research_gap:
                 warnings.append(
@@ -559,7 +573,8 @@ class StudentManuscriptService:
                             article_title="Advances in Academic Stylometry & NLP Verification",
                             doi="10.1016/j.jbi.2024.104500",
                         )
-                        if include_exemplars else None,
+                        if include_exemplars
+                        else None,
                     )
                 )
 
@@ -582,7 +597,8 @@ class StudentManuscriptService:
                             article_title="Empirical Evaluation of Academic Sentence Structures",
                             doi="10.1109/TSE.2024.3129841",
                         )
-                        if include_exemplars else None,
+                        if include_exemplars
+                        else None,
                     )
                 )
             elif length_status == "TOO_SHORT":
@@ -631,7 +647,7 @@ class StudentManuscriptService:
                 feature_comparison=feature_comparison,
                 warnings=warnings,
             )
-            
+
             yield {
                 "event": "stage.completed",
                 "stage": "RECOMMENDATION_GENERATION",
@@ -639,10 +655,10 @@ class StudentManuscriptService:
                 "totalStages": 7,
                 "progress": 100,
                 "message": "Recommendations and diagnostic matrix ready",
-                "detail": f"{len(warnings)} priority items identified"
+                "detail": f"{len(warnings)} priority items identified",
             }
             time.sleep(0.15)
-            
+
             evaluation_id = None
             if db is not None and user_id is not None:
                 try:
@@ -668,16 +684,11 @@ class StudentManuscriptService:
                 "stage": "COMPLETED",
                 "progress": 100,
                 "message": f"Your manuscript has been compared with {journal_title}.",
-                "data": final_data
+                "data": final_data,
             }
-            
+
         except Exception as e:
-            yield {
-                "event": "analysis.failed",
-                "status": "FAILED",
-                "message": str(e),
-                "progress": 0
-            }
+            yield {"event": "analysis.failed", "status": "FAILED", "message": str(e), "progress": 0}
 
     @classmethod
     def check_manuscript(
@@ -717,16 +728,21 @@ class StudentManuscriptService:
         if db and target_journal_id:
             try:
                 import uuid
+
                 parsed_uuid = uuid.UUID(str(target_journal_id).strip())
                 j = db.query(Journal).filter_by(id=parsed_uuid).first()
                 if j:
                     journal_title = j.title
             except Exception:
                 try:
-                    j = db.query(Journal).filter(
-                        (Journal.openalex_id == str(target_journal_id).strip()) |
-                        (Journal.title.ilike(f"%{str(target_journal_id).strip()}%"))
-                    ).first()
+                    j = (
+                        db.query(Journal)
+                        .filter(
+                            (Journal.openalex_id == str(target_journal_id).strip())
+                            | (Journal.title.ilike(f"%{str(target_journal_id).strip()}%"))
+                        )
+                        .first()
+                    )
                     if j:
                         journal_title = j.title
                 except Exception:
@@ -742,7 +758,7 @@ class StudentManuscriptService:
         sum_booster_rate = 0.0
         num_sections = max(1, len(features.sections))
 
-        for sec_name, sec_feat in features.sections.items():
+        for _sec_name, sec_feat in features.sections.items():
             total_user_sentences += sec_feat.total_sentences
             total_user_words += sec_feat.total_words
             sum_passive_share += sec_feat.passive_share
@@ -751,7 +767,9 @@ class StudentManuscriptService:
             sum_booster_rate += sec_feat.booster_rate_per_1k
 
             # Reconstruct sample lengths from distribution medians
-            all_lengths.extend([int(sec_feat.sentence_length.p50)] * max(1, sec_feat.total_sentences))
+            all_lengths.extend(
+                [int(sec_feat.sentence_length.p50)] * max(1, sec_feat.total_sentences)
+            )
 
         user_passive_rate = round((sum_passive_share / num_sections) * 100.0, 1)
         user_we_rate = round((sum_we_share / num_sections) * 100.0, 1)
@@ -1014,30 +1032,6 @@ class StudentManuscriptService:
         return final_response
 
     @classmethod
-    def save_evaluation(
-        cls,
-        db: Session,
-        user_id: uuid.UUID | None,
-        journal_id: str,
-        journal_name: str,
-        file_name: str,
-        result: ManuscriptCheckResultResponse | dict,
-        status: str = "COMPLETED",
-        error_message: str | None = None,
-    ) -> ManuscriptEvaluation:
-        """Persists a full snapshot of manuscript evaluation into the database."""
-        result_dict = result.model_dump() if hasattr(result, "model_dump") else dict(result)
-        
-        overall_score = float(result_dict.get("suitability_score", 0.0))
-        
-        # Determine semantic compatibility level
-        if overall_score >= 80.0:
-            compatibility_level = "STRONG_MATCH"
-        elif overall_score >= 65.0:
-            compatibility_level = "MODERATE_MATCH"
-        elif overall_score >= 50.0:
-            compatibility_level = "WEAK_MATCH"
-    @classmethod
     def calculate_priority_issues_count(cls, result_dict: dict) -> int:
         """Calculates total priority improvement issues matching PriorityImprovementsCard logic."""
         count = 0
@@ -1055,7 +1049,9 @@ class StudentManuscriptService:
         stance = additional.get("stance") or fc.get("stance") or {}
         user_booster = float(stance.get("user_booster_rate_per_1k", 0.0))
         journal_booster = float(stance.get("journal_booster_rate_per_1k", 0.0))
-        if abs(user_booster - journal_booster) > 2.0 or (user_booster == 0.0 and journal_booster > 3.0):
+        if abs(user_booster - journal_booster) > 2.0 or (
+            user_booster == 0.0 and journal_booster > 3.0
+        ):
             count += 1
 
         # 3. Missing Gap check
@@ -1068,7 +1064,7 @@ class StudentManuscriptService:
 
         # 4. Section scores < 80%
         section_scores = result_dict.get("section_scores") or {}
-        for sec, score in section_scores.items():
+        for _sec, score in section_scores.items():
             if float(score) < 80.0:
                 count += 1
 
@@ -1095,9 +1091,9 @@ class StudentManuscriptService:
     ) -> ManuscriptEvaluation:
         """Persists a full snapshot of manuscript evaluation into the database."""
         result_dict = result.model_dump() if hasattr(result, "model_dump") else dict(result)
-        
+
         overall_score = float(result_dict.get("suitability_score", 0.0))
-        
+
         # Determine semantic compatibility level
         if overall_score >= 80.0:
             compatibility_level = "STRONG_MATCH"
@@ -1168,14 +1164,17 @@ class StudentManuscriptService:
         if search and search.strip():
             s = f"%{search.strip()}%"
             query = query.filter(
-                (ManuscriptEvaluation.file_name.ilike(s)) | (ManuscriptEvaluation.journal_name.ilike(s))
+                (ManuscriptEvaluation.file_name.ilike(s))
+                | (ManuscriptEvaluation.journal_name.ilike(s))
             )
 
         if journal and journal.strip():
             query = query.filter(ManuscriptEvaluation.journal_name.ilike(f"%{journal.strip()}%"))
 
         if compatibility and compatibility.strip() and compatibility.strip().upper() != "ALL":
-            query = query.filter(ManuscriptEvaluation.compatibility_level == compatibility.strip().upper())
+            query = query.filter(
+                ManuscriptEvaluation.compatibility_level == compatibility.strip().upper()
+            )
 
         # Sort
         if sort == "oldest":
@@ -1228,7 +1227,12 @@ class StudentManuscriptService:
                     e.critical_mismatch_count = calc
 
         strong_matches = sum(1 for e in evals if e.compatibility_level == "STRONG_MATCH")
-        need_revision = sum(1 for e in evals if e.recommendation in ("REVISION_RECOMMENDED", "MAJOR_REVISION", "MINOR_REVISION") or e.critical_mismatch_count > 0)
+        need_revision = sum(
+            1
+            for e in evals
+            if e.recommendation in ("REVISION_RECOMMENDED", "MAJOR_REVISION", "MINOR_REVISION")
+            or e.critical_mismatch_count > 0
+        )
         avg_score = sum(e.overall_score for e in evals) / total
 
         return {
@@ -1246,7 +1250,9 @@ class StudentManuscriptService:
         user_id: uuid.UUID,
     ) -> ManuscriptEvaluation:
         """Retrieves a single evaluation record with full snapshot, verifying ownership."""
-        evaluation = db.query(ManuscriptEvaluation).filter(ManuscriptEvaluation.id == evaluation_id).first()
+        evaluation = (
+            db.query(ManuscriptEvaluation).filter(ManuscriptEvaluation.id == evaluation_id).first()
+        )
         if not evaluation:
             raise NotFoundException(detail="Không tìm thấy kết quả đánh giá bản thảo này.")
         if evaluation.user_id != user_id:
@@ -1261,7 +1267,9 @@ class StudentManuscriptService:
         user_id: uuid.UUID,
     ) -> bool:
         """Deletes an evaluation record belonging to the authenticated user."""
-        evaluation = db.query(ManuscriptEvaluation).filter(ManuscriptEvaluation.id == evaluation_id).first()
+        evaluation = (
+            db.query(ManuscriptEvaluation).filter(ManuscriptEvaluation.id == evaluation_id).first()
+        )
         if not evaluation:
             raise NotFoundException(detail="Không tìm thấy kết quả đánh giá để xóa.")
         if evaluation.user_id != user_id:
@@ -1351,7 +1359,7 @@ class StudentManuscriptService:
             sum_booster_rate = 0.0
             num_sections = max(1, len(features.sections))
 
-            for sec_name, sec_feat in features.sections.items():
+            for _sec_name, sec_feat in features.sections.items():
                 total_user_sentences += sec_feat.total_sentences
                 total_user_words += sec_feat.total_words
                 sum_passive_share += sec_feat.passive_share
@@ -1359,7 +1367,9 @@ class StudentManuscriptService:
                 sum_hedge_rate += sec_feat.hedge_rate_per_1k
                 sum_booster_rate += sec_feat.booster_rate_per_1k
 
-                all_lengths.extend([int(sec_feat.sentence_length.p50)] * max(1, sec_feat.total_sentences))
+                all_lengths.extend(
+                    [int(sec_feat.sentence_length.p50)] * max(1, sec_feat.total_sentences)
+                )
 
             user_passive_rate = round((sum_passive_share / num_sections) * 100.0, 1)
             user_we_rate = round((sum_we_share / num_sections) * 100.0, 1)
@@ -1389,7 +1399,7 @@ class StudentManuscriptService:
         rows = (
             db.query(Journal, JournalConfiguration)
             .join(JournalConfiguration, Journal.id == JournalConfiguration.journal_id)
-            .filter(JournalConfiguration.is_active == True)
+            .filter(JournalConfiguration.is_active.is_(True))
             .all()
         )
 
@@ -1411,6 +1421,7 @@ class StudentManuscriptService:
 
         # 3. Load style profile metrics for each journal
         from app.modules.journals.models import JobArticle
+
         recommendations = []
 
         for j, cfg in eligible_journals:
@@ -1462,10 +1473,22 @@ class StudentManuscriptService:
                 j_p50 = 21.8
                 j_p90 = 32.5
 
-            j_hedge_rate = round((hedge_cnt / max(1, total_words_j)) * 1000, 1) if total_words_j > 0 else 15.4
-            j_booster_rate = round((booster_cnt / max(1, total_words_j)) * 1000, 1) if total_words_j > 0 else 5.6
-            j_we_rate = round((we_cnt / max(1, total_sentences_j)) * 100.0, 1) if total_sentences_j > 0 else 3.8
-            j_passive_rate = round((passive_aux_cnt / max(1, total_sentences_j)) * 30.0, 1) if total_sentences_j > 0 else 31.2 # roughly scale aux to typical passive rate
+            j_hedge_rate = (
+                round((hedge_cnt / max(1, total_words_j)) * 1000, 1) if total_words_j > 0 else 15.4
+            )
+            j_booster_rate = (
+                round((booster_cnt / max(1, total_words_j)) * 1000, 1) if total_words_j > 0 else 5.6
+            )
+            j_we_rate = (
+                round((we_cnt / max(1, total_sentences_j)) * 100.0, 1)
+                if total_sentences_j > 0
+                else 3.8
+            )
+            j_passive_rate = (
+                round((passive_aux_cnt / max(1, total_sentences_j)) * 30.0, 1)
+                if total_sentences_j > 0
+                else 31.2
+            )  # roughly scale aux to typical passive rate
 
             # Sentence length status
             if user_median < j_p10:
@@ -1518,27 +1541,45 @@ class StudentManuscriptService:
             notable_differences = []
 
             if has_research_gap:
-                strong_alignments.append("Cấu trúc bước lập luận và chỉ dấu khoảng trống nghiên cứu (Research Gap) rất rõ ràng.")
+                strong_alignments.append(
+                    "Cấu trúc bước lập luận và chỉ dấu khoảng trống nghiên cứu (Research Gap) rất rõ ràng."
+                )
             else:
-                notable_differences.append("Phần mở đầu chưa nêu bật được khoảng trống nghiên cứu (Missing Gap Statement).")
+                notable_differences.append(
+                    "Phần mở đầu chưa nêu bật được khoảng trống nghiên cứu (Missing Gap Statement)."
+                )
 
             if structure_score >= 85.0:
-                strong_alignments.append(f"Độ dài câu trung vị ({user_median} từ) rất tương thích với chuẩn {j.title} (P50: {j_p50}).")
+                strong_alignments.append(
+                    f"Độ dài câu trung vị ({user_median} từ) rất tương thích với chuẩn {j.title} (P50: {j_p50})."
+                )
             elif length_status != "WITHIN_RANGE":
-                notable_differences.append(f"Độ dài câu ({user_median} từ) nằm ngoài ngưỡng chuẩn {j_p10} - {j_p90} từ của tạp chí.")
+                notable_differences.append(
+                    f"Độ dài câu ({user_median} từ) nằm ngoài ngưỡng chuẩn {j_p10} - {j_p90} từ của tạp chí."
+                )
 
             if vp_score >= 85.0:
-                strong_alignments.append(f"Tỷ lệ câu bị động ({user_passive_rate}%) và xưng ngôi ({user_we_rate}%) đạt độ chuẩn xác cao.")
+                strong_alignments.append(
+                    f"Tỷ lệ câu bị động ({user_passive_rate}%) và xưng ngôi ({user_we_rate}%) đạt độ chuẩn xác cao."
+                )
             else:
                 if pv_diff > 8.0:
-                    notable_differences.append(f"Tỷ lệ câu bị động ({user_passive_rate}%) lệch {pv_diff:.1f} pp so với mức {j_passive_rate}% của tạp chí.")
+                    notable_differences.append(
+                        f"Tỷ lệ câu bị động ({user_passive_rate}%) lệch {pv_diff:.1f} pp so với mức {j_passive_rate}% của tạp chí."
+                    )
                 if we_diff > 2.0:
-                    notable_differences.append(f"Tỷ lệ xưng ngôi 'We' ({user_we_rate}%) lệch {we_diff:.1f} pp so với mức {j_we_rate}%.")
+                    notable_differences.append(
+                        f"Tỷ lệ xưng ngôi 'We' ({user_we_rate}%) lệch {we_diff:.1f} pp so với mức {j_we_rate}%."
+                    )
 
             if epistemic_score >= 85.0:
-                strong_alignments.append("Mức độ cân bằng từ cẩn trọng (Hedges) và khẳng định (Boosters) hài hòa với văn phong tạp chí.")
+                strong_alignments.append(
+                    "Mức độ cân bằng từ cẩn trọng (Hedges) và khẳng định (Boosters) hài hòa với văn phong tạp chí."
+                )
             elif b_diff > 3.0 or h_diff > 5.0:
-                notable_differences.append("Tần suất sử dụng từ khẳng định (Boosters) hoặc cẩn trọng (Hedges) có sự khác biệt so với chuẩn xuất bản.")
+                notable_differences.append(
+                    "Tần suất sử dụng từ khẳng định (Boosters) hoặc cẩn trọng (Hedges) có sự khác biệt so với chuẩn xuất bản."
+                )
 
             dims_map = {
                 "STRUCTURE": structure_score,
@@ -1552,7 +1593,9 @@ class StudentManuscriptService:
 
             check_result_dict = {
                 "suitability_score": overall_score,
-                "rating_level": "EXCELLENT_ALIGNMENT" if overall_score >= 80 else ("MODERATE_ALIGNMENT" if overall_score >= 60 else "SIGNIFICANT_DEVIATION"),
+                "rating_level": "EXCELLENT_ALIGNMENT"
+                if overall_score >= 80
+                else ("MODERATE_ALIGNMENT" if overall_score >= 60 else "SIGNIFICANT_DEVIATION"),
                 "summary": (
                     f"Bản thảo thể hiện mức độ tương thích {overall_score}/100 với {j.title}. "
                     f"Điểm mạnh nổi bật nằm ở {strongest_dim.replace('_', ' ').title()}."
@@ -1601,37 +1644,41 @@ class StudentManuscriptService:
                             "doi": "10.1016/j.artint.2024.101",
                         },
                     }
-                ] if not has_research_gap else [],
+                ]
+                if not has_research_gap
+                else [],
             }
 
             data_coverage = "HIGH" if paper_count >= 5 else ("MEDIUM" if paper_count > 0 else "LOW")
 
-            recommendations.append({
-                "journal_id": str(j.id),
-                "journal_name": j.title,
-                "issn": j.issn_l or (j.issns[0] if j.issns else None),
-                "field": j.field or cfg.domain,
-                "publisher": j.publisher,
-                "homepage_url": j.homepage_url,
-                "compatibility_score": overall_score,
-                "compatibility_level": compatibility_level,
-                "dimensions": {
-                    "structure": structure_score,
-                    "sentence_style": style_score,
-                    "voice_and_person": vp_score,
-                    "epistemic_style": epistemic_score,
-                    "rhetorical_moves": rhetorical_score,
-                },
-                "data_coverage": data_coverage,
-                "paper_count": paper_count,
-                "compared_dimensions_count": 5,
-                "total_dimensions_count": 5,
-                "strongest_dimension": strongest_dim,
-                "weakest_dimension": weakest_dim,
-                "strong_alignments": strong_alignments,
-                "notable_differences": notable_differences,
-                "check_result": check_result_dict,
-            })
+            recommendations.append(
+                {
+                    "journal_id": str(j.id),
+                    "journal_name": j.title,
+                    "issn": j.issn_l or (j.issns[0] if j.issns else None),
+                    "field": j.field or cfg.domain,
+                    "publisher": j.publisher,
+                    "homepage_url": j.homepage_url,
+                    "compatibility_score": overall_score,
+                    "compatibility_level": compatibility_level,
+                    "dimensions": {
+                        "structure": structure_score,
+                        "sentence_style": style_score,
+                        "voice_and_person": vp_score,
+                        "epistemic_style": epistemic_score,
+                        "rhetorical_moves": rhetorical_score,
+                    },
+                    "data_coverage": data_coverage,
+                    "paper_count": paper_count,
+                    "compared_dimensions_count": 5,
+                    "total_dimensions_count": 5,
+                    "strongest_dimension": strongest_dim,
+                    "weakest_dimension": weakest_dim,
+                    "strong_alignments": strong_alignments,
+                    "notable_differences": notable_differences,
+                    "check_result": check_result_dict,
+                }
+            )
 
         # Sort recommendations descending by compatibility score
         recommendations.sort(key=lambda x: x["compatibility_score"], reverse=True)
@@ -1645,4 +1692,3 @@ class StudentManuscriptService:
             "candidate_count": len(recommendations),
             "recommendations": recommendations,
         }
-

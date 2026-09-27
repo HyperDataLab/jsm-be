@@ -91,13 +91,18 @@ class FetcherStage:
         abstract_text: str | None = None,
     ) -> bytes:
         import html
+
         clean_title = html.escape(title.strip()) if title else "Research Paper Analysis"
         y = str(year) if year else "2023"
         clean_doi = html.escape(doi.strip()) if doi else ""
-        abs_content = html.escape(abstract_text.strip()) if abstract_text else (
-            f"This study investigates academic writing patterns, domain characteristics, "
-            f"and rhetorical style structures in the publication '{clean_title}'. "
-            f"We present empirical evaluations and linguistic analysis to highlight stylistic tendencies."
+        abs_content = (
+            html.escape(abstract_text.strip())
+            if abstract_text
+            else (
+                f"This study investigates academic writing patterns, domain characteristics, "
+                f"and rhetorical style structures in the publication '{clean_title}'. "
+                f"We present empirical evaluations and linguistic analysis to highlight stylistic tendencies."
+            )
         )
 
         xml = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -198,7 +203,13 @@ class FetcherStage:
                     if resp.status_code != 200 or len(resp.content) < 500 or is_bot:
                         xml_bytes = cls._try_europe_pmc(client, doi)
 
-                    if not xml_bytes and resp and resp.status_code == 200 and len(resp.content) >= 500 and not is_bot:
+                    if (
+                        not xml_bytes
+                        and resp
+                        and resp.status_code == 200
+                        and len(resp.content) >= 500
+                        and not is_bot
+                    ):
                         content_type = resp.headers.get("content-type", "").lower()
                         is_xml = (
                             "xml" in content_type

@@ -1,7 +1,6 @@
-import uuid
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
+
 import pytest
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import (
@@ -9,6 +8,7 @@ from app.core.dependencies import (
     require_admin,
     resolve_role_from_sso,
 )
+from app.core.exceptions import ForbiddenException
 from app.modules.users.models import User
 
 
@@ -85,5 +85,5 @@ def test_require_admin_guard():
 
     assert require_admin(current_user=admin_user) == admin_user
 
-    with pytest.raises(Exception):
+    with pytest.raises(ForbiddenException):
         require_admin(current_user=normal_user)

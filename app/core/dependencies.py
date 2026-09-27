@@ -9,9 +9,9 @@ and role-based access control (RBAC) dependencies.
 import logging
 from typing import Any
 
-from fastapi import Depends, Header
 import httpx
 import jwt
+from fastapi import Depends, Header
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -48,7 +48,6 @@ def get_optional_token_from_header(authorization: str | None = Header(default=No
     if not authorization or not authorization.startswith("Bearer "):
         return None
     return authorization.removeprefix("Bearer ").strip()
-
 
 
 def fetch_sso_user_profile(token: str) -> dict[str, Any]:
@@ -106,7 +105,14 @@ def resolve_role_from_sso(profile: dict[str, Any]) -> str:
         raw_roles = [raw_roles]
 
     normalized = [str(r).lower() for r in raw_roles]
-    admin_keywords = {"admin", "administrator", "superadmin", "system-admin", "system_admin", "root"}
+    admin_keywords = {
+        "admin",
+        "administrator",
+        "superadmin",
+        "system-admin",
+        "system_admin",
+        "root",
+    }
 
     for item in normalized:
         if any(keyword in item for keyword in admin_keywords):
@@ -252,7 +258,7 @@ def require_user(current_user: User = Depends(get_current_user)) -> User:
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
     """Ensure the user has ADMIN role."""
     if current_user.role.upper() != "ADMIN":
-        raise ForbiddenException(detail="Yêu cầu quyền Quản trị viên (ADMIN) để thực hiện thao tác này.")
+        raise ForbiddenException(
+            detail="Yêu cầu quyền Quản trị viên (ADMIN) để thực hiện thao tác này."
+        )
     return current_user
-
-

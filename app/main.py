@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     try:
         from app.core.database import Base, get_engine
-        from app.modules.users import models as _user_models  # noqa: F401
         from app.modules.student import models as _student_models  # noqa: F401
+        from app.modules.users import models as _user_models  # noqa: F401
 
         Base.metadata.create_all(bind=get_engine())
     except Exception as e:

@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Float, ForeignKey, Integer, String, Text, DateTime
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,21 +19,19 @@ class ManuscriptEvaluation(Base):
     journal_name: Mapped[str] = mapped_column(String(500), nullable=False)
     file_name: Mapped[str] = mapped_column(String(500), nullable=False)
     status: Mapped[str] = mapped_column(String(50), default="COMPLETED", index=True, nullable=False)
-    
+
     overall_score: Mapped[float] = mapped_column(Float, nullable=False)
     compatibility_level: Mapped[str] = mapped_column(String(50), nullable=False)
     recommendation: Mapped[str] = mapped_column(String(100), nullable=False)
     critical_mismatch_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    
+
     result_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True
     )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Relationships
     user = relationship("User", backref="evaluations")

@@ -139,7 +139,10 @@ class HarvesterStage:
 
                     oa_url = None
                     for u in candidate_urls:
-                        if u and not any(u.lower().split("?")[0].endswith(ext) for ext in [".jpg", ".jpeg", ".png", ".gif", ".webp"]):
+                        if u and not any(
+                            u.lower().split("?")[0].endswith(ext)
+                            for ext in [".jpg", ".jpeg", ".png", ".gif", ".webp"]
+                        ):
                             oa_url = u
                             break
                     license_str = best_oa.get("license")

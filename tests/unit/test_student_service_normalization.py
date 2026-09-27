@@ -3,13 +3,14 @@ Unit test for StudentManuscriptService normalization and percentage calculations
 """
 
 from unittest.mock import MagicMock
-import pytest
-from app.modules.student.service import StudentManuscriptService
+
 from app.modules.nlp.schemas.article_features import (
     ArticleFeatures,
     SectionFeatures,
     SentenceLengthDistribution,
 )
+from app.modules.student.service import StudentManuscriptService
+
 
 def test_student_manuscript_service_percentage_normalization():
     """Verify that user_passive_rate and user_we_rate are 0-100% percentages, NOT decimal fractions."""
@@ -42,12 +43,13 @@ def test_student_manuscript_service_percentage_normalization():
                 hedge_rate_per_1k=12.0,
                 booster_rate_per_1k=4.0,
             ),
-        }
+        },
     )
 
     # Mock parse and extract to return our known fixture
     original_parse = StudentManuscriptService.parse_manuscript
     from app.modules.nlp.services.feature_service import FeatureExtractorService
+
     original_extract = FeatureExtractorService.extract_features
 
     try:

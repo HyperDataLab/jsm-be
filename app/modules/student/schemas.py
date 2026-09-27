@@ -1,4 +1,7 @@
 import logging
+import uuid
+from datetime import datetime
+
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 logger = logging.getLogger(__name__)
@@ -41,9 +44,7 @@ class VoicePersonComparisonSchema(BaseModel):
     user_passive_rate: float = Field(..., description="Tỷ lệ câu bị động của bản thảo (%)")
     journal_passive_rate: float = Field(..., description="Tỷ lệ câu bị động chuẩn của tạp chí (%)")
     user_we_rate: float = Field(..., description="Tỷ lệ xưng ngôi tác giả (we/us) của bản thảo (%)")
-    journal_we_rate: float = Field(
-        ..., description="Tỷ lệ xưng ngôi tác giả chuẩn của tạp chí (%)"
-    )
+    journal_we_rate: float = Field(..., description="Tỷ lệ xưng ngôi tác giả chuẩn của tạp chí (%)")
     unit: str = Field(default="%", description="Đơn vị đo lường (mặc định %)")
 
     @field_validator("user_passive_rate", "journal_passive_rate", "user_we_rate", "journal_we_rate")
@@ -81,9 +82,7 @@ class FeatureComparisonSchema(BaseModel):
 class ManuscriptCheckResultResponse(BaseModel):
     """Full check result matching the frontend data model."""
 
-    suitability_score: float = Field(
-        ..., description="Điểm phù hợp tổng quan theo thang điểm 100"
-    )
+    suitability_score: float = Field(..., description="Điểm phù hợp tổng quan theo thang điểm 100")
     rating_level: str = Field(
         ...,
         description="Mức độ căn chỉnh: EXCELLENT_ALIGNMENT, MODERATE_ALIGNMENT, SIGNIFICANT_DEVIATION",
@@ -92,16 +91,17 @@ class ManuscriptCheckResultResponse(BaseModel):
     section_scores: dict[str, float] = Field(
         default_factory=dict, description="Điểm đánh giá từng section"
     )
-    feature_comparison: FeatureComparisonSchema = Field(..., description="Chi tiết so sánh đặc trưng")
+    feature_comparison: FeatureComparisonSchema = Field(
+        ..., description="Chi tiết so sánh đặc trưng"
+    )
     warnings: list[WarningItemSchema] = Field(
         default_factory=list, description="Danh sách các cảnh báo và đề xuất cải thiện"
     )
 
-from datetime import datetime
-import uuid
 
 class EvaluationHistoryItemSchema(BaseModel):
     """Summary of a saved evaluation for list view."""
+
     id: uuid.UUID
     file_name: str
     journal_name: str
@@ -111,31 +111,41 @@ class EvaluationHistoryItemSchema(BaseModel):
     critical_mismatch_count: int
     status: str
     created_at: datetime
-    
+
+
 class EvaluationHistoryResponseSchema(BaseModel):
     """Response schema for paginated evaluation history list."""
+
     items: list[EvaluationHistoryItemSchema]
     page: int
     limit: int
     total: int
     total_pages: int
-    
+
+
 class EvaluationDetailSchema(EvaluationHistoryItemSchema):
     """Detailed evaluation schema including the full snapshot."""
+
     result_snapshot: dict
 
 
 class RecommendationDimensionScoresSchema(BaseModel):
     """Component scores across the 5 core academic style dimensions (0-100)."""
+
     structure: float = Field(..., description="Điểm cấu trúc và phân bố độ dài câu (0-100)")
     sentence_style: float = Field(..., description="Điểm phong cách và tính biến thiên câu (0-100)")
     voice_and_person: float = Field(..., description="Điểm thể bị động và ngôi tác giả (0-100)")
-    epistemic_style: float = Field(..., description="Điểm lập trường khoa học Hedges/Boosters (0-100)")
-    rhetorical_moves: float = Field(..., description="Điểm bước lập luận CARS / Research Gap (0-100)")
+    epistemic_style: float = Field(
+        ..., description="Điểm lập trường khoa học Hedges/Boosters (0-100)"
+    )
+    rhetorical_moves: float = Field(
+        ..., description="Điểm bước lập luận CARS / Research Gap (0-100)"
+    )
 
 
 class JournalRecommendationItemSchema(BaseModel):
     """Ranked journal recommendation candidate evaluated against the manuscript."""
+
     rank: int = Field(..., description="Thứ hạng đề xuất (1, 2, ...)")
     journal_id: str = Field(..., description="ID của tạp chí trong database")
     journal_name: str = Field(..., description="Tên tạp chí")
@@ -144,7 +154,9 @@ class JournalRecommendationItemSchema(BaseModel):
     publisher: str | None = Field(default=None, description="Nhà xuất bản (nếu có)")
     homepage_url: str | None = Field(default=None, description="Trang chủ tạp chí (nếu có)")
     compatibility_score: float = Field(..., description="Điểm tương thích tổng thể (0-100)")
-    compatibility_level: str = Field(..., description="STRONG_MATCH, MODERATE_MATCH, WEAK_MATCH, POOR_MATCH")
+    compatibility_level: str = Field(
+        ..., description="STRONG_MATCH, MODERATE_MATCH, WEAK_MATCH, POOR_MATCH"
+    )
     dimensions: RecommendationDimensionScoresSchema
     data_coverage: str = Field(default="HIGH", description="Độ bao phủ dữ liệu (HIGH, MEDIUM, LOW)")
     paper_count: int = Field(default=0, description="Số lượng bài báo cơ sở đối chuẩn")
@@ -152,17 +164,26 @@ class JournalRecommendationItemSchema(BaseModel):
     total_dimensions_count: int = Field(default=5, description="Tổng số chiều đối chuẩn")
     strongest_dimension: str = Field(..., description="Chiều phong cách tương thích cao nhất")
     weakest_dimension: str = Field(..., description="Chiều phong cách có sự lệch lớn nhất")
-    strong_alignments: list[str] = Field(default_factory=list, description="Danh sách các điểm phù hợp nhất")
-    notable_differences: list[str] = Field(default_factory=list, description="Danh sách các điểm lệch cần lưu ý")
-    check_result: dict = Field(..., description="Toàn bộ kết quả đối chuẩn chi tiết tái sử dụng Dashboard")
+    strong_alignments: list[str] = Field(
+        default_factory=list, description="Danh sách các điểm phù hợp nhất"
+    )
+    notable_differences: list[str] = Field(
+        default_factory=list, description="Danh sách các điểm lệch cần lưu ý"
+    )
+    check_result: dict = Field(
+        ..., description="Toàn bộ kết quả đối chuẩn chi tiết tái sử dụng Dashboard"
+    )
 
 
 class JournalRecommendationResponseSchema(BaseModel):
     """Response schema for closed-system journal recommendations."""
+
     manuscript_name: str = Field(..., description="Tên tệp bản thảo")
     total_words: int = Field(..., description="Tổng số từ")
     total_sentences: int = Field(..., description="Tổng số câu")
-    candidate_count: int = Field(..., description="Số lượng tạp chí sẵn có trong hệ thống đã đối chuẩn")
-    recommendations: list[JournalRecommendationItemSchema] = Field(..., description="Danh sách tạp chí được xếp hạng")
-
-
+    candidate_count: int = Field(
+        ..., description="Số lượng tạp chí sẵn có trong hệ thống đã đối chuẩn"
+    )
+    recommendations: list[JournalRecommendationItemSchema] = Field(
+        ..., description="Danh sách tạp chí được xếp hạng"
+    )

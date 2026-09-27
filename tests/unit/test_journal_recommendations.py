@@ -2,13 +2,15 @@
 Unit tests for Closed-World Journal Recommendation Engine.
 """
 
-from unittest.mock import MagicMock
 import uuid
+from unittest.mock import MagicMock
+
 import pytest
-from app.modules.student.service import StudentManuscriptService
-from app.modules.student.models import ManuscriptEvaluation
+
+from app.core.exceptions import BadRequestException, ForbiddenException
 from app.modules.journals.models import Journal, JournalConfiguration
-from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
+from app.modules.student.models import ManuscriptEvaluation
+from app.modules.student.service import StudentManuscriptService
 
 
 def test_recommendations_empty_db_returns_empty_state():
@@ -84,7 +86,13 @@ def test_recommendations_strictly_closed_world_ranking_descending():
     # Dimensions are properly populated on 0-100 scale
     for r in recs:
         dims = r["dimensions"]
-        for dim_name in ("structure", "sentence_style", "voice_and_person", "epistemic_style", "rhetorical_moves"):
+        for dim_name in (
+            "structure",
+            "sentence_style",
+            "voice_and_person",
+            "epistemic_style",
+            "rhetorical_moves",
+        ):
             assert 0.0 <= dims[dim_name] <= 100.0
 
         # Detailed check_result is ready for seamless View Comparison

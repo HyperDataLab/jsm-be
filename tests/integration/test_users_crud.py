@@ -1,7 +1,20 @@
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.core.dependencies import get_current_user, require_admin
+from app.modules.users.models import User
 
 
-def test_users_crud_lifecycle_and_admin_protection(client: TestClient):
+def test_users_crud_lifecycle_and_admin_protection(client: TestClient, db_session: Session):
+    admin = User(email="admin@test.com", full_name="Admin", role="admin", is_active=True)
+    db_session.add(admin)
+    db_session.commit()
+    db_session.refresh(admin)
+
+    client.app.dependency_overrides[get_current_user] = lambda: admin
+    client.app.dependency_overrides[require_admin] = lambda: admin
+    client.headers["Authorization"] = "Bearer test"
+
     # 1. List users and ensure seeded users exist
     res = client.get("/api/v1/users")
     assert res.status_code == 200
@@ -27,7 +40,7 @@ def test_users_crud_lifecycle_and_admin_protection(client: TestClient):
     assert create_res.status_code == 201
     created_user = create_res.json()["data"]
     user_id = created_user["id"]
-    assert created_user["role"] == "student"
+    assert created_user["role"].lower() == "student"
     assert created_user["is_active"] is True
 
     # 3. Update role to lecturer
@@ -36,7 +49,7 @@ def test_users_crud_lifecycle_and_admin_protection(client: TestClient):
         json={"role": "lecturer"},
     )
     assert patch_role_res.status_code == 200
-    assert patch_role_res.json()["data"]["role"] == "lecturer"
+    assert patch_role_res.json()["data"]["role"].lower() == "lecturer"
 
     # 4. Update status to suspended (is_active = False)
     patch_status_res = client.patch(

@@ -38,7 +38,9 @@ class JournalService:
         if (works_count == 0 or cited_by_count == 0) and req.issn_l:
             try:
                 import httpx
+
                 from app.core.config import settings
+
                 url = f"https://api.openalex.org/sources?filter=issn:{req.issn_l}&mailto={settings.OPENALEX_EMAIL}"
                 r = httpx.get(url, timeout=4.0)
                 if r.status_code == 200:

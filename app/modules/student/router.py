@@ -1,6 +1,5 @@
 import json
 import uuid
-from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import StreamingResponse
@@ -20,6 +19,7 @@ from app.modules.users.models import User
 
 router = APIRouter(prefix="/student", tags=["Student Manuscript Checker"])
 
+
 @router.get("/available-journals", response_model=SuccessResponse[list[dict]])
 def get_available_journals(db: Session = Depends(get_db)):
     """
@@ -27,15 +27,15 @@ def get_available_journals(db: Session = Depends(get_db)):
     Used by the student manuscript checker to populate the target journal dropdown.
     """
     from app.modules.journals.models import Journal, JournalConfiguration
-    
+
     # Query journals that have an active configuration
     rows = (
         db.query(Journal, JournalConfiguration)
         .join(JournalConfiguration, Journal.id == JournalConfiguration.journal_id)
-        .filter(JournalConfiguration.is_active == True)
+        .filter(JournalConfiguration.is_active.is_(True))
         .all()
     )
-    
+
     result = []
     seen_ids = set()
     for j, cfg in rows:
@@ -52,7 +52,7 @@ def get_available_journals(db: Session = Depends(get_db)):
                 "issn_l": j.issn_l,
             }
         )
-    
+
     return SuccessResponse(data=result, message="Retrieved available configured journals.")
 
 
@@ -79,7 +79,7 @@ async def check_student_manuscript(
         db=db,
         user_id=current_user.id if current_user else None,
     )
-    
+
     return SuccessResponse(data=result, message="Manuscript checked successfully.")
 
 
@@ -117,7 +117,7 @@ async def check_student_manuscript_stream(
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
-        }
+        },
     )
 
 
@@ -126,9 +126,9 @@ def get_evaluation_history(
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=10, ge=1, le=100),
     sort: str = Query(default="newest"),
-    journal: Optional[str] = Query(default=None),
-    compatibility: Optional[str] = Query(default=None),
-    search: Optional[str] = Query(default=None),
+    journal: str | None = Query(default=None),
+    compatibility: str | None = Query(default=None),
+    search: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -195,10 +195,14 @@ def delete_evaluation(
         evaluation_id=evaluation_id,
         user_id=current_user.id,
     )
-    return SuccessResponse(data={"deleted": True, "id": str(evaluation_id)}, message="Đã xóa kết quả đánh giá.")
+    return SuccessResponse(
+        data={"deleted": True, "id": str(evaluation_id)}, message="Đã xóa kết quả đánh giá."
+    )
 
 
-@router.post("/recommendations", response_model=SuccessResponse[JournalRecommendationResponseSchema])
+@router.post(
+    "/recommendations", response_model=SuccessResponse[JournalRecommendationResponseSchema]
+)
 async def get_journal_recommendations(
     file: UploadFile | None = File(None),
     evaluation_id: uuid.UUID | None = Form(None),
@@ -224,5 +228,3 @@ async def get_journal_recommendations(
     )
 
     return SuccessResponse(data=result, message="Gợi ý tạp chí phù hợp đã được tạo thành công.")
-
-
