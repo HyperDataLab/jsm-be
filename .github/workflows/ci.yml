@@ -15,6 +15,10 @@ permissions:
   contents: read
   pull-requests: read
 
+env:
+  PIP_DEFAULT_TIMEOUT: "100"
+  PIP_RETRIES: "5"
+
 jobs:
   # ── 1. Lint & Format Check ─────────────────────────────────────
   lint:

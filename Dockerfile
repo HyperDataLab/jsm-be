@@ -15,7 +15,7 @@ RUN apt-get update \
 # Install Python dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir --default-timeout=100 -r requirements.txt \
     && python -m spacy download en_core_web_sm
 
 # Copy application code
