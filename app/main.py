@@ -101,121 +101,221 @@ def create_app() -> FastAPI:
         from app.pipeline.pdf_parser_client import pdf_parser_client
         from app.pipeline.storage import storage_service
 
-        db_factory = get_session_factory()
-        with db_factory() as db:
-            # PDF Parser microservice status
-            pdf_parser_alive = pdf_parser_client.is_alive()
+        # PDF Parser microservice status
+        pdf_parser_alive = pdf_parser_client.is_alive()
 
-            # Storage stats (Cloudinary / Local Fallback)
-            storage_count = 0
-            storage_size_mb = 0.0
-            try:
-                storage_count, storage_size_mb = storage_service.get_stats(
-                    prefix=f"{settings.STORAGE_PREFIX}/"
-                )
-            except Exception:
-                pass
+        # Storage stats (Cloudinary / Local Fallback)
+        storage_count = 0
+        storage_size_mb = 0.0
+        try:
+            storage_count, storage_size_mb = storage_service.get_stats(
+                prefix=f"{settings.STORAGE_PREFIX}/"
+            )
+        except Exception:
+            pass
 
+        try:
+            from app.core.firebase import get_firestore_client
+            from google.cloud import firestore
+            from google.cloud.firestore_v1.base_query import FieldFilter
+
+            f_db = get_firestore_client()
             total_normalized = (
-                db.scalar(
-                    select(func.count(JobArticle.id)).where(
-                        JobArticle.status == ArticleStatus.NORMALIZED
-                    )
-                )
-                or 0
+                f_db.collection("job_articles")
+                .where(filter=FieldFilter("status", "==", "NORMALIZED"))
+                .count()
+                .get()[0][0]
+                .value
             )
-            total_articles = db.scalar(select(func.count(JobArticle.id))) or 0
+            total_articles = f_db.collection("job_articles").count().get()[0][0].value
             total_failed = (
-                db.scalar(
-                    select(func.count(JobArticle.id)).where(
-                        JobArticle.status == ArticleStatus.FAILED
-                    )
-                )
-                or 0
+                f_db.collection("job_articles")
+                .where(filter=FieldFilter("status", "==", "FAILED"))
+                .count()
+                .get()[0][0]
+                .value
             )
 
-            # 5 Target Journals
+            # Map configs and latest jobs
+            cfg_docs = {
+                str(d.to_dict().get("journal_id")): d.to_dict()
+                for d in f_db.collection("journal_configurations").stream()
+            }
+            all_jobs = [d.to_dict() for d in f_db.collection("analysis_jobs").stream()]
+            all_jobs.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
+            latest_jobs = {}
+            for job in all_jobs:
+                jid = str(job.get("journal_id", ""))
+                if jid and jid not in latest_jobs:
+                    latest_jobs[jid] = job
+
             journals_data = []
-            journals = db.query(Journal).all()
-            for j in journals:
-                cfg = db.query(JournalConfiguration).filter_by(journal_id=j.id).first()
-                latest_job = (
-                    db.query(AnalysisJob)
-                    .filter_by(journal_id=j.id)
-                    .order_by(AnalysisJob.created_at.desc())
-                    .first()
-                )
+            for j_doc in f_db.collection("journals").stream():
+                j = j_doc.to_dict()
+                j_id = str(j.get("id") or j_doc.id)
+                cfg = cfg_docs.get(j_id, {})
+                latest_job = latest_jobs.get(j_id, {})
+                target = cfg.get("target_articles", 180)
+
                 j_norm = (
+                    f_db.collection("job_articles")
+                    .where(filter=FieldFilter("journal_id", "==", j_id))
+                    .where(filter=FieldFilter("status", "==", "NORMALIZED"))
+                    .count()
+                    .get()[0][0]
+                    .value
+                )
+                j_total = (
+                    f_db.collection("job_articles")
+                    .where(filter=FieldFilter("journal_id", "==", j_id))
+                    .count()
+                    .get()[0][0]
+                    .value
+                )
+
+                journals_data.append(
+                    {
+                        "id": j_id,
+                        "title": j.get("title", ""),
+                        "issn_l": j.get("issn_l", ""),
+                        "domain": cfg.get("domain", "Open Access"),
+                        "target": target,
+                        "normalized": j_norm,
+                        "total_harvested": j_total,
+                        "status": latest_job.get("status", "NOT_STARTED"),
+                        "current_step": latest_job.get("current_step", "IDLE"),
+                        "progress": float(latest_job.get("progress", 0.0)),
+                        "job_id": str(latest_job.get("id")) if latest_job.get("id") else None,
+                    }
+                )
+
+            # Sort journals by harvested count descending
+            journals_data.sort(key=lambda x: x["total_harvested"], reverse=True)
+
+            # Recent articles from Firestore
+            recent_stream = (
+                f_db.collection("job_articles")
+                .order_by("updated_at", direction=firestore.Query.DESCENDING)
+                .limit(15)
+                .stream()
+            )
+            recent_articles = [
+                {
+                    "id": doc.id,
+                    "title": doc.to_dict().get("title", ""),
+                    "doi": doc.to_dict().get("doi", ""),
+                    "status": doc.to_dict().get("status", "HARVESTED"),
+                    "raw_storage_path": doc.to_dict().get("raw_storage_path"),
+                    "error_message": doc.to_dict().get("error_message"),
+                    "updated_at": str(doc.to_dict().get("updated_at", ""))
+                    if doc.to_dict().get("updated_at")
+                    else None,
+                }
+                for doc in recent_stream
+            ]
+
+        except Exception as err:
+            logger.warning("Firestore monitor stats fallback to Postgres: %s", err)
+            db_factory = get_session_factory()
+            with db_factory() as db:
+                total_normalized = (
                     db.scalar(
                         select(func.count(JobArticle.id)).where(
-                            JobArticle.journal_id == j.id,
-                            JobArticle.status == ArticleStatus.NORMALIZED,
+                            JobArticle.status == ArticleStatus.NORMALIZED
                         )
                     )
                     or 0
                 )
-                j_total = (
+                total_articles = db.scalar(select(func.count(JobArticle.id))) or 0
+                total_failed = (
                     db.scalar(
-                        select(func.count(JobArticle.id)).where(JobArticle.journal_id == j.id)
+                        select(func.count(JobArticle.id)).where(
+                            JobArticle.status == ArticleStatus.FAILED
+                        )
                     )
                     or 0
                 )
-                target = cfg.target_articles if cfg else 180
 
-                journals_data.append(
-                    {
-                        "id": str(j.id),
-                        "title": j.title,
-                        "issn_l": j.issn_l,
-                        "domain": cfg.domain if cfg else "Open Access",
-                        "target": target,
-                        "normalized": j_norm,
-                        "total_harvested": j_total,
-                        "status": latest_job.status.value if latest_job else "NOT_STARTED",
-                        "current_step": latest_job.current_step if latest_job else "IDLE",
-                        "progress": latest_job.progress if latest_job else 0.0,
-                        "job_id": str(latest_job.id) if latest_job else None,
-                    }
+                journals_data = []
+                journals = db.query(Journal).all()
+                for j in journals:
+                    cfg = db.query(JournalConfiguration).filter_by(journal_id=j.id).first()
+                    latest_job = (
+                        db.query(AnalysisJob)
+                        .filter_by(journal_id=j.id)
+                        .order_by(AnalysisJob.created_at.desc())
+                        .first()
+                    )
+                    j_norm = (
+                        db.scalar(
+                            select(func.count(JobArticle.id)).where(
+                                JobArticle.journal_id == j.id,
+                                JobArticle.status == ArticleStatus.NORMALIZED,
+                            )
+                        )
+                        or 0
+                    )
+                    j_total = (
+                        db.scalar(
+                            select(func.count(JobArticle.id)).where(JobArticle.journal_id == j.id)
+                        )
+                        or 0
+                    )
+                    target = cfg.target_articles if cfg else 180
+
+                    journals_data.append(
+                        {
+                            "id": str(j.id),
+                            "title": j.title,
+                            "issn_l": j.issn_l,
+                            "domain": cfg.domain if cfg else "Open Access",
+                            "target": target,
+                            "normalized": j_norm,
+                            "total_harvested": j_total,
+                            "status": latest_job.status.value if latest_job else "NOT_STARTED",
+                            "current_step": latest_job.current_step if latest_job else "IDLE",
+                            "progress": latest_job.progress if latest_job else 0.0,
+                            "job_id": str(latest_job.id) if latest_job else None,
+                        }
+                    )
+
+                recent_articles_stmt = (
+                    select(JobArticle).order_by(JobArticle.updated_at.desc()).limit(15)
                 )
+                recent_articles = [
+                    {
+                        "id": str(a.id),
+                        "title": a.title,
+                        "doi": a.doi,
+                        "status": a.status.value,
+                        "raw_storage_path": a.raw_storage_path,
+                        "error_message": a.error_message,
+                        "updated_at": a.updated_at.isoformat() if a.updated_at else None,
+                    }
+                    for a in db.scalars(recent_articles_stmt).all()
+                ]
 
-            # Recent articles
-            recent_articles_stmt = (
-                select(JobArticle).order_by(JobArticle.updated_at.desc()).limit(15)
-            )
-            recent_articles = [
-                {
-                    "id": str(a.id),
-                    "title": a.title,
-                    "doi": a.doi,
-                    "status": a.status.value,
-                    "raw_storage_path": a.raw_storage_path,
-                    "error_message": a.error_message,
-                    "updated_at": a.updated_at.isoformat() if a.updated_at else None,
-                }
-                for a in db.scalars(recent_articles_stmt).all()
-            ]
-
-            return {
-                "summary": {
-                    "total_target": 900,
-                    "total_normalized": total_normalized,
-                    "total_articles": total_articles,
-                    "total_failed": total_failed,
-                    "raw_files": storage_count,
-                    "raw_size_mb": storage_size_mb,
-                    "minio_raw_files": storage_count,  # Backward compatibility
-                    "minio_size_mb": storage_size_mb,  # Backward compatibility
-                    "storage_provider": "cloudinary"
-                    if storage_service.use_cloudinary
-                    else "local_disk",
-                    "cloudinary_active": storage_service.use_cloudinary,
-                    "pdf_parser_alive": pdf_parser_alive,
-                    "grobid_alive": pdf_parser_alive,  # Backward compatibility
-                    "auto_cleanup_disabled": not settings.AUTO_CLEANUP_RAW_FILES,
-                },
-                "journals": journals_data,
-                "recent_articles": recent_articles,
-            }
+        return {
+            "summary": {
+                "total_target": 900,
+                "total_normalized": total_normalized,
+                "total_articles": total_articles,
+                "total_failed": total_failed,
+                "raw_files": storage_count,
+                "raw_size_mb": storage_size_mb,
+                "minio_raw_files": storage_count,  # Backward compatibility
+                "minio_size_mb": storage_size_mb,  # Backward compatibility
+                "storage_provider": "cloudinary"
+                if storage_service.use_cloudinary
+                else "local_disk",
+                "cloudinary_active": storage_service.use_cloudinary,
+                "pdf_parser_alive": pdf_parser_alive,
+                "grobid_alive": pdf_parser_alive,  # Backward compatibility
+                "auto_cleanup_disabled": not settings.AUTO_CLEANUP_RAW_FILES,
+            },
+            "journals": journals_data,
+            "recent_articles": recent_articles,
+        }
 
     return app
 
