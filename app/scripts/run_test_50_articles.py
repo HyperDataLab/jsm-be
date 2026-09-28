@@ -136,7 +136,7 @@ def fetch_openalex_works_for_source(source_id: str, count: int = 15) -> list[dic
 
 def download_pdf_or_fallback(
     doi: str, oa_url: str | None, title: str, year: int
-) -> tuple[bytes, bool]:
+) -> tuple[bytes | None, bool]:
     """Download PDF or fallback XML."""
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -229,7 +229,7 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
     selected_docs = random.sample(all_journal_docs, min(journals_count, len(all_journal_docs)))
     print(f"[*] Randomly selected {len(selected_docs)} journals for this test run:")
     for i, doc in enumerate(selected_docs, 1):
-        data = doc.to_dict()
+        data = doc.to_dict() or {}
         print(
             f"    {i}. {BOLD}{data.get('title')}{RESET} (ISSN: {data.get('issn_l')}, ID: {doc.id[:8]}...)"
         )
@@ -238,7 +238,7 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
     all_results: list[dict[str, Any]] = []
 
     for j_idx, j_doc in enumerate(selected_docs, 1):
-        j_data = j_doc.to_dict()
+        j_data = j_doc.to_dict() or {}
         journal_id = j_doc.id
         journal_title = j_data.get("title", "Unknown Journal")
         openalex_id = j_data.get("openalex_id", "")
@@ -309,6 +309,11 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
 
             # ── 2. FETCHER FLOW ──
             raw_bytes, is_pdf = download_pdf_or_fallback(doi, oa_url, title, year)
+            if not raw_bytes:
+                print(
+                    f"   {RED}[x] Download failed or blocked for DOI: {doi} (zero fallback){RESET}"
+                )
+                continue
             checksum = hashlib.sha256(raw_bytes).hexdigest()
             ext = ".pdf" if is_pdf else ".xml"
             content_type = "application/pdf" if is_pdf else "application/xml"
@@ -375,9 +380,9 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
                 extracted_sections = []
                 for div in soup.find_all("div"):
                     head = div.find("head")
-                    head_title = (
-                        head.get_text().strip() if head else div.get("type", "Section").title()
-                    )
+                    div_type = div.get("type")
+                    fallback_type = str(div_type).title() if div_type else "Section"
+                    head_title = head.get_text().strip() if head else fallback_type
                     paras = [
                         p.get_text().strip() for p in div.find_all("p") if p.get_text().strip()
                     ]
@@ -407,7 +412,7 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
             total_tokens = 0
 
             for sec in extracted_sections:
-                orig_title = sec.get("title", "")
+                orig_title = str(sec.get("title") or "")
                 norm_type = NormalizerStage.map_section_type(orig_title)
                 paragraphs = sec.get("paragraphs", [])
 
