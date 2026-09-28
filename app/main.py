@@ -41,9 +41,18 @@ def create_app() -> FastAPI:
     )
 
     # ── CORS Middleware ───────────────────────────────────────────
+    cors_origins = list(settings.CORS_ORIGINS)
+    if "null" not in cors_origins:
+        cors_origins.append("null")
+    if "http://localhost:8000" not in cors_origins:
+        cors_origins.append("http://localhost:8000")
+    if "http://127.0.0.1:8000" not in cors_origins:
+        cors_origins.append("http://127.0.0.1:8000")
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
+        allow_origins=cors_origins,
+        allow_origin_regex=".*",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -72,6 +81,12 @@ def create_app() -> FastAPI:
         response_class=HTMLResponse,
         tags=["Monitoring"],
         summary="Dataset Seeder Live Monitor",
+    )
+    @app.get(
+        "/monitor.html",
+        response_class=HTMLResponse,
+        tags=["Monitoring"],
+        include_in_schema=False,
     )
     def monitor_page():
         import os
@@ -136,6 +151,8 @@ def create_app() -> FastAPI:
                 .value
             )
 
+            from concurrent.futures import ThreadPoolExecutor
+
             # Map configs and latest jobs
             cfg_docs = {
                 str(d.to_dict().get("journal_id")): d.to_dict()
@@ -149,29 +166,45 @@ def create_app() -> FastAPI:
                 if jid and jid not in latest_jobs:
                     latest_jobs[jid] = job
 
+            # Target 5 key OA journals for display (or top 5)
+            target_issns = ["1932-6203", "2376-5992", "1471-2105", "2624-8212", "2045-2322"]
+            all_j_docs = [dict(d.to_dict(), doc_id=d.id) for d in f_db.collection("journals").stream()]
+            selected_j = [j for j in all_j_docs if j.get("issn_l") in target_issns]
+            if len(selected_j) < 5:
+                selected_j = all_j_docs[:5]
+
+            def fetch_journal_counts(j_dict):
+                jid = str(j_dict.get("id") or j_dict.get("doc_id"))
+                try:
+                    norm = (
+                        f_db.collection("job_articles")
+                        .where(filter=FieldFilter("journal_id", "==", jid))
+                        .where(filter=FieldFilter("status", "==", "NORMALIZED"))
+                        .count()
+                        .get()[0][0]
+                        .value
+                    )
+                    tot = (
+                        f_db.collection("job_articles")
+                        .where(filter=FieldFilter("journal_id", "==", jid))
+                        .count()
+                        .get()[0][0]
+                        .value
+                    )
+                except Exception:
+                    norm, tot = 0, 0
+                return jid, (norm, tot)
+
+            with ThreadPoolExecutor(max_workers=min(8, len(selected_j))) as executor:
+                counts_map = dict(executor.map(fetch_journal_counts, selected_j))
+
             journals_data = []
-            for j_doc in f_db.collection("journals").stream():
-                j = j_doc.to_dict()
-                j_id = str(j.get("id") or j_doc.id)
+            for j in selected_j:
+                j_id = str(j.get("id") or j.get("doc_id"))
                 cfg = cfg_docs.get(j_id, {})
                 latest_job = latest_jobs.get(j_id, {})
                 target = cfg.get("target_articles", 180)
-
-                j_norm = (
-                    f_db.collection("job_articles")
-                    .where(filter=FieldFilter("journal_id", "==", j_id))
-                    .where(filter=FieldFilter("status", "==", "NORMALIZED"))
-                    .count()
-                    .get()[0][0]
-                    .value
-                )
-                j_total = (
-                    f_db.collection("job_articles")
-                    .where(filter=FieldFilter("journal_id", "==", j_id))
-                    .count()
-                    .get()[0][0]
-                    .value
-                )
+                j_norm, j_total = counts_map.get(j_id, (0, 0))
 
                 journals_data.append(
                     {
