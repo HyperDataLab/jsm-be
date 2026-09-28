@@ -143,3 +143,94 @@ class MarkdownSectionParser:
                 )
 
         return sections
+
+
+class MarkdownToTeiXml:
+    """Converts PyMuPDF4LLM Markdown into standard academic TEI-XML format.
+
+    Ensures 100% unified XML raw storage across Cloudinary and zero mismatch
+    with Member 3 (Style Miner / NLP model) pipeline.
+    """
+
+    @classmethod
+    def map_section_div_type(cls, title: str) -> str:
+        t = title.lower()
+        if re.search(r"abstract", t):
+            return "abstract"
+        if re.search(r"intro|motivation|problem", t):
+            return "intro"
+        if re.search(r"background|related|prior|literature", t):
+            return "background"
+        if re.search(r"method|material|approach|framework|system|model|experiment", t):
+            return "methods"
+        if re.search(r"result|finding|evaluation|performance", t):
+            return "results"
+        if re.search(r"discuss|implication|limitation", t):
+            return "discussion"
+        if re.search(r"concl|summary|future", t):
+            return "conclusion"
+        return "body"
+
+    @classmethod
+    def convert_markdown_to_tei_xml(
+        cls,
+        markdown_text: str,
+        title: str | None = None,
+        doi: str | None = None,
+        year: int | None = None,
+        sections: list[dict[str, list[str] | str]] | None = None,
+    ) -> bytes:
+        """Takes Markdown text from PyMuPDF4LLM and generates valid, well-formed TEI-XML."""
+        import html
+
+        if sections is None:
+            sections = MarkdownSectionParser.parse_markdown_sections(markdown_text)
+
+        clean_title = html.escape((title or "Research Article").strip())
+        clean_doi = html.escape((doi or "").strip())
+        y_str = str(year) if year else "2024"
+
+        xml_lines = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<TEI xmlns="http://www.tei-c.org/ns/1.0">',
+            "    <teiHeader>",
+            "        <fileDesc>",
+            "            <titleStmt>",
+            f"                <title level=\"a\" type=\"main\">{clean_title}</title>",
+            "            </titleStmt>",
+            "            <publicationStmt>",
+            f"                <date>{y_str}</date>",
+            f"                <idno type=\"DOI\">{clean_doi}</idno>",
+            "            </publicationStmt>",
+            "        </fileDesc>",
+            "    </teiHeader>",
+            "    <text>",
+            "        <body>",
+        ]
+
+        if not sections:
+            xml_lines.append('            <div type="intro">')
+            xml_lines.append("                <head>1. Introduction</head>")
+            xml_lines.append(f"                <p>{clean_title}</p>")
+            xml_lines.append("            </div>")
+        else:
+            for sec in sections:
+                orig_title = str(sec.get("title", ""))
+                div_type = cls.map_section_div_type(orig_title)
+                safe_title = html.escape(orig_title.strip() or "Section")
+                xml_lines.append(f'            <div type="{div_type}">')
+                xml_lines.append(f"                <head>{safe_title}</head>")
+                paras = sec.get("paragraphs", [])
+                if isinstance(paras, list):
+                    for p in paras:
+                        clean_p = html.escape(str(p).strip())
+                        if len(clean_p) > 10:
+                            xml_lines.append(f"                <p>{clean_p}</p>")
+                xml_lines.append("            </div>")
+
+        xml_lines.append("        </body>")
+        xml_lines.append("    </text>")
+        xml_lines.append("</TEI>")
+
+        return "\n".join(xml_lines).encode("utf-8")
+

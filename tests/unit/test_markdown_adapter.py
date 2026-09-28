@@ -100,3 +100,51 @@ def test_pdf_parser_client_is_alive_and_sync():
 
         md_text = client.parse_pdf_to_markdown_sync(b"%PDF-1.4 mock")
         assert md_text == "# Header\n\nContent paragraph."
+
+
+def test_markdown_to_tei_xml_conversion():
+    from bs4 import BeautifulSoup
+    from app.pipeline.markdown_adapter import MarkdownToTeiXml
+
+    sample_md = """
+# Abstract
+This paper introduces an innovative neural architecture.
+
+# 1. Introduction & Background
+Recent developments in transformer architectures have reshaped scientific NLP tasks.
+
+## 2. Methodology & Materials
+We deployed a multi-stage tokenizer with AdamW optimization across 10 epochs.
+
+## 3. Results
+The benchmark achieved 95.8% precision on academic texts.
+
+## 4. Conclusion
+In conclusion, the proposed pipeline is robust and scalable.
+"""
+
+    tei_bytes = MarkdownToTeiXml.convert_markdown_to_tei_xml(
+        markdown_text=sample_md,
+        title="Novel Neural Architecture for Scientific Text",
+        doi="https://doi.org/10.1234/test.001",
+        year=2024,
+    )
+
+    assert isinstance(tei_bytes, bytes)
+    assert b"<?xml" in tei_bytes
+    assert b"<TEI" in tei_bytes
+
+    # Parse with BeautifulSoup to verify well-formed XML
+    soup = BeautifulSoup(tei_bytes, "lxml-xml")
+    assert soup.find("title").get_text() == "Novel Neural Architecture for Scientific Text"
+    assert soup.find("idno").get_text() == "https://doi.org/10.1234/test.001"
+
+    divs = soup.find_all("div")
+    assert len(divs) >= 4
+    types = [d.get("type") for d in divs]
+    assert "abstract" in types
+    assert "intro" in types
+    assert "methods" in types
+    assert "results" in types
+    assert "conclusion" in types
+

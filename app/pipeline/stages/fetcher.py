@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
+from app.pipeline.markdown_adapter import MarkdownToTeiXml
 from app.pipeline.pdf_parser_client import pdf_parser_client
 from app.pipeline.storage import storage_service
 
@@ -233,8 +234,13 @@ class FetcherStage:
                                 )
                                 md_text = parsed.get("markdown", "")
                                 if md_text and len(md_text) > 100:
-                                    raw_bytes = md_text.encode("utf-8")
-                                    is_markdown = True
+                                    raw_bytes = MarkdownToTeiXml.convert_markdown_to_tei_xml(
+                                        markdown_text=md_text,
+                                        title=title,
+                                        doi=doi,
+                                        year=year,
+                                    )
+                                    is_markdown = False
                                 else:
                                     raw_bytes = cls._try_europe_pmc(client, doi)
                                     is_markdown = False
@@ -256,9 +262,9 @@ class FetcherStage:
         try:
             checksum = hashlib.sha256(raw_bytes).hexdigest()
             doi_slug = cls._clean_doi_for_filename(doi)
-            ext = ".md" if is_markdown else ".xml"
-            content_type = "text/markdown" if is_markdown else "application/xml"
-            object_name = f"raw/{journal_id}/{doi_slug}{ext}"
+            ext = ".xml"
+            content_type = "application/xml"
+            object_name = f"raw/{journal_id}/{doi_slug}.xml"
 
             storage_service.upload_bytes(object_name, raw_bytes, content_type=content_type)
 

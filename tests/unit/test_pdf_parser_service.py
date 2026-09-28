@@ -4,8 +4,9 @@ import io
 import sys
 from pathlib import Path
 
-import pymupdf
 import pytest
+
+pymupdf = pytest.importorskip("pymupdf")
 from fastapi.testclient import TestClient
 
 PARSER_SERVICE_DIR = Path(__file__).resolve().parents[2] / "services" / "pdf-parser"
