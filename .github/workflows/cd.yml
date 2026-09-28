@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - dev  # Bật CD trên cả nhánh dev (bạn có thể tuỳ chỉnh)
 
 concurrency:
   group: deploy-${{ github.ref }}
