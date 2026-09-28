@@ -98,7 +98,8 @@ class StorageService:
                     return secure_url
                 return f"cloudinary://{public_id}"
             except Exception as e:
-                print(f"[StorageService] Cloudinary upload error: {e}, falling back to local disk.")
+                print(f"[StorageService] Cloudinary upload error: {e}")
+                raise RuntimeError(f"Cloudinary upload failed: {e}")
 
         # Local disk fallback
         local_path = self._local_path(object_name)

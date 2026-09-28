@@ -5,7 +5,7 @@ FastAPI Application Entrypoint - System Journal Miner (Hyperdatalab).
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
@@ -248,85 +248,8 @@ def create_app() -> FastAPI:
             ]
 
         except Exception as err:
-            logger.warning("Firestore monitor stats fallback to Postgres: %s", err)
-            db_factory = get_session_factory()
-            with db_factory() as db:
-                total_normalized = (
-                    db.scalar(
-                        select(func.count(JobArticle.id)).where(
-                            JobArticle.status == ArticleStatus.NORMALIZED
-                        )
-                    )
-                    or 0
-                )
-                total_articles = db.scalar(select(func.count(JobArticle.id))) or 0
-                total_failed = (
-                    db.scalar(
-                        select(func.count(JobArticle.id)).where(
-                            JobArticle.status == ArticleStatus.FAILED
-                        )
-                    )
-                    or 0
-                )
-
-                journals_data = []
-                journals = db.query(Journal).all()
-                for j in journals:
-                    cfg = db.query(JournalConfiguration).filter_by(journal_id=j.id).first()
-                    latest_job = (
-                        db.query(AnalysisJob)
-                        .filter_by(journal_id=j.id)
-                        .order_by(AnalysisJob.created_at.desc())
-                        .first()
-                    )
-                    j_norm = (
-                        db.scalar(
-                            select(func.count(JobArticle.id)).where(
-                                JobArticle.journal_id == j.id,
-                                JobArticle.status == ArticleStatus.NORMALIZED,
-                            )
-                        )
-                        or 0
-                    )
-                    j_total = (
-                        db.scalar(
-                            select(func.count(JobArticle.id)).where(JobArticle.journal_id == j.id)
-                        )
-                        or 0
-                    )
-                    target = cfg.target_articles if cfg else 180
-
-                    journals_data.append(
-                        {
-                            "id": str(j.id),
-                            "title": j.title,
-                            "issn_l": j.issn_l,
-                            "domain": cfg.domain if cfg else "Open Access",
-                            "target": target,
-                            "normalized": j_norm,
-                            "total_harvested": j_total,
-                            "status": latest_job.status.value if latest_job else "NOT_STARTED",
-                            "current_step": latest_job.current_step if latest_job else "IDLE",
-                            "progress": latest_job.progress if latest_job else 0.0,
-                            "job_id": str(latest_job.id) if latest_job else None,
-                        }
-                    )
-
-                recent_articles_stmt = (
-                    select(JobArticle).order_by(JobArticle.updated_at.desc()).limit(15)
-                )
-                recent_articles = [
-                    {
-                        "id": str(a.id),
-                        "title": a.title,
-                        "doi": a.doi,
-                        "status": a.status.value,
-                        "raw_storage_path": a.raw_storage_path,
-                        "error_message": a.error_message,
-                        "updated_at": a.updated_at.isoformat() if a.updated_at else None,
-                    }
-                    for a in db.scalars(recent_articles_stmt).all()
-                ]
+            logger.error("Firestore monitor stats query error: %s", err)
+            raise HTTPException(status_code=500, detail=f"Firestore error: {str(err)}")
 
         return {
             "summary": {
