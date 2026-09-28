@@ -12,9 +12,7 @@ class JobArticleRepository(BaseRepository):
     def __init__(self):
         super().__init__("job_articles")
 
-    def list_by_job(
-        self, job_id: str, status: str | None = None
-    ) -> list[FirestoreDocument]:
+    def list_by_job(self, job_id: str, status: str | None = None) -> list[FirestoreDocument]:
         query = self.collection.where(filter=FieldFilter("job_id", "==", str(job_id)))
         if status:
             query = query.where(filter=FieldFilter("status", "==", str(status)))

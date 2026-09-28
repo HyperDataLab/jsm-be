@@ -5,8 +5,6 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
-from google.cloud.firestore_v1.base_query import FieldFilter
-
 from app.core.firebase import get_firestore_client
 
 logger = logging.getLogger("app.db.repositories")

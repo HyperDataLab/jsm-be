@@ -99,7 +99,7 @@ class StorageService:
                 return f"cloudinary://{public_id}"
             except Exception as e:
                 print(f"[StorageService] Cloudinary upload error: {e}")
-                raise RuntimeError(f"Cloudinary upload failed: {e}")
+                raise RuntimeError(f"Cloudinary upload failed: {e}") from e
 
         # Local disk fallback
         local_path = self._local_path(object_name)

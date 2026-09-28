@@ -104,6 +104,7 @@ def test_pdf_parser_client_is_alive_and_sync():
 
 def test_markdown_to_tei_xml_conversion():
     from bs4 import BeautifulSoup
+
     from app.pipeline.markdown_adapter import MarkdownToTeiXml
 
     sample_md = """
@@ -147,4 +148,3 @@ In conclusion, the proposed pipeline is robust and scalable.
     assert "methods" in types
     assert "results" in types
     assert "conclusion" in types
-

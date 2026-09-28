@@ -90,7 +90,6 @@ class Settings(BaseSettings):
     PIPELINE_CHUNK_SIZE: int = 30
     PIPELINE_CONCURRENCY: int = 5
 
-
     # ── 12. Docker Internal Network URLs ──────────────────────────
     DOCKER_DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@db:5432/jsm_db"
     DOCKER_REDIS_URL: str = "redis://redis:6379/0"

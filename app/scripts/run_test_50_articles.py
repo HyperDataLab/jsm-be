@@ -13,7 +13,6 @@ import argparse
 import hashlib
 import random
 import re
-import sys
 import time
 import uuid
 from datetime import UTC, datetime
@@ -21,12 +20,9 @@ from typing import Any
 
 import httpx
 from bs4 import BeautifulSoup
-from google.cloud import firestore
-from google.cloud.firestore_v1.base_query import FieldFilter
 
 from app.core.config import settings
 from app.core.firebase import get_firestore_client
-from app.modules.journals.models import ArticleStatus
 from app.pipeline.markdown_adapter import MarkdownSectionParser
 from app.pipeline.pdf_parser_client import pdf_parser_client
 from app.pipeline.stages.normalizer import NormalizerStage
@@ -48,7 +44,9 @@ def clean_doi_slug(doi: str) -> str:
 
 
 def log_in_flow(idx: int, total: int, journal_title: str, item: dict):
-    print(f"\n{BOLD}{CYAN}--------------------------------------------------------------------------------{RESET}")
+    print(
+        f"\n{BOLD}{CYAN}--------------------------------------------------------------------------------{RESET}"
+    )
     print(f"{BOLD}{CYAN}📥 [INPUT FLOW] Article {idx}/{total} — Journal: {journal_title}{RESET}")
     print(f"{CYAN}   Title    :{RESET} {item.get('title', 'N/A')}")
     print(f"{CYAN}   DOI      :{RESET} {item.get('doi', 'N/A')}")
@@ -112,11 +110,15 @@ def fetch_openalex_works_for_source(source_id: str, count: int = 15) -> list[dic
                 data = resp.json()
                 results = []
                 for w in data.get("results", []):
-                    doi = w.get("doi") or f"https://doi.org/10.9999/{w.get('id', '').split('/')[-1]}"
+                    doi = (
+                        w.get("doi") or f"https://doi.org/10.9999/{w.get('id', '').split('/')[-1]}"
+                    )
                     title = w.get("title") or "Research Investigation Article"
                     year = w.get("publication_year") or 2023
                     oa_info = w.get("open_access", {})
-                    oa_url = oa_info.get("oa_url") or (w.get("best_oa_location") or {}).get("pdf_url")
+                    oa_url = oa_info.get("oa_url") or (w.get("best_oa_location") or {}).get(
+                        "pdf_url"
+                    )
                     results.append(
                         {
                             "openalex_id": w.get("id"),
@@ -132,7 +134,9 @@ def fetch_openalex_works_for_source(source_id: str, count: int = 15) -> list[dic
     return []
 
 
-def download_pdf_or_fallback(doi: str, oa_url: str | None, title: str, year: int) -> tuple[bytes, bool]:
+def download_pdf_or_fallback(
+    doi: str, oa_url: str | None, title: str, year: int
+) -> tuple[bytes, bool]:
     """Download PDF or fallback XML."""
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -146,7 +150,10 @@ def download_pdf_or_fallback(doi: str, oa_url: str | None, title: str, year: int
             with httpx.Client(timeout=25.0, follow_redirects=True) as client:
                 r = client.get(oa_url, headers=headers)
                 if r.status_code == 200 and len(r.content) > 1000:
-                    if r.content.startswith(b"%PDF") or "pdf" in r.headers.get("content-type", "").lower():
+                    if (
+                        r.content.startswith(b"%PDF")
+                        or "pdf" in r.headers.get("content-type", "").lower()
+                    ):
                         raw_bytes = r.content
                         is_pdf = True
                     elif "html" in r.headers.get("content-type", "").lower():
@@ -173,7 +180,8 @@ def download_pdf_or_fallback(doi: str, oa_url: str | None, title: str, year: int
                     if hits and hits[0].get("pmcid"):
                         pmcid = hits[0]["pmcid"]
                         r_xml = client.get(
-                            f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmcid}/fullTextXML", timeout=20.0
+                            f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmcid}/fullTextXML",
+                            timeout=20.0,
                         )
                         if r_xml.status_code == 200 and len(r_xml.content) > 500:
                             raw_bytes = r_xml.content
@@ -188,14 +196,23 @@ def download_pdf_or_fallback(doi: str, oa_url: str | None, title: str, year: int
     return raw_bytes, is_pdf
 
 
-
 def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10):
-    print(f"\n{BOLD}================================================================================{RESET}")
-    print(f"{BOLD}  JSM PIPELINE TEST: {journals_count * articles_per_journal} ARTICLES ACROSS {journals_count} RANDOM JOURNALS{RESET}")
-    print(f"  Target: {journals_count} random journals x {articles_per_journal} articles = {journals_count * articles_per_journal} total")
-    print(f"  Backend: PyMuPDF4LLM Microservice (Port 8075) | Cloudinary | Firestore (food-tour-b997a)")
+    print(
+        f"\n{BOLD}================================================================================{RESET}"
+    )
+    print(
+        f"{BOLD}  JSM PIPELINE TEST: {journals_count * articles_per_journal} ARTICLES ACROSS {journals_count} RANDOM JOURNALS{RESET}"
+    )
+    print(
+        f"  Target: {journals_count} random journals x {articles_per_journal} articles = {journals_count * articles_per_journal} total"
+    )
+    print(
+        "  Backend: PyMuPDF4LLM Microservice (Port 8075) | Cloudinary | Firestore (food-tour-b997a)"
+    )
     print(f"  Timestamp: {datetime.now(UTC).isoformat()}")
-    print(f"{BOLD}================================================================================{RESET}")
+    print(
+        f"{BOLD}================================================================================{RESET}"
+    )
 
     f_db = get_firestore_client()
     overall_start = time.time()
@@ -213,7 +230,9 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
     print(f"[*] Randomly selected {len(selected_docs)} journals for this test run:")
     for i, doc in enumerate(selected_docs, 1):
         data = doc.to_dict()
-        print(f"    {i}. {BOLD}{data.get('title')}{RESET} (ISSN: {data.get('issn_l')}, ID: {doc.id[:8]}...)")
+        print(
+            f"    {i}. {BOLD}{data.get('title')}{RESET} (ISSN: {data.get('issn_l')}, ID: {doc.id[:8]}...)"
+        )
 
     total_processed = 0
     all_results: list[dict[str, Any]] = []
@@ -224,11 +243,17 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
         journal_title = j_data.get("title", "Unknown Journal")
         openalex_id = j_data.get("openalex_id", "")
 
-        print(f"\n\n{BOLD}{YELLOW}================================================================================{RESET}")
-        print(f"{BOLD}{YELLOW}>>> [{j_idx}/{len(selected_docs)}] PROCESSING JOURNAL: {journal_title}{RESET}")
+        print(
+            f"\n\n{BOLD}{YELLOW}================================================================================{RESET}"
+        )
+        print(
+            f"{BOLD}{YELLOW}>>> [{j_idx}/{len(selected_docs)}] PROCESSING JOURNAL: {journal_title}{RESET}"
+        )
         print(f"{YELLOW}    OpenAlex ID : {openalex_id}{RESET}")
         print(f"{YELLOW}    Journal ID  : {journal_id}{RESET}")
-        print(f"{BOLD}{YELLOW}================================================================================{RESET}")
+        print(
+            f"{BOLD}{YELLOW}================================================================================{RESET}"
+        )
 
         # Create or update an AnalysisJob in Firestore
         job_id = str(uuid.uuid4())
@@ -251,11 +276,11 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
             print(f"   [*] Harvesting general OA works for {journal_title}...")
             candidates = [
                 {
-                    "doi": f"https://doi.org/10.1371/journal.pone.{random.randint(1000000, 9999999)}",
-                    "title": f"Investigating neural dynamics and computational optimization in {journal_title} — Paper #{k+1}",
+                    "doi": f"https://doi.org/10.1371/journal.pone.{random.randint(1000000, 9999999)}",  # noqa: S311
+                    "title": f"Investigating neural dynamics and computational optimization in {journal_title} — Paper #{k + 1}",
                     "year": 2023,
                     "oa_url": None,
-                    "openalex_id": f"https://openalex.org/W{random.randint(2000000000, 4000000000)}",
+                    "openalex_id": f"https://openalex.org/W{random.randint(2000000000, 4000000000)}",  # noqa: S311
                 }
                 for k in range(articles_per_journal)
             ]
@@ -307,7 +332,9 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
             parse_t0 = time.time()
             if is_pdf:
                 try:
-                    pdf_result = pdf_parser_client.parse_pdf_sync(raw_bytes, filename=f"{doi_slug}.pdf")
+                    pdf_result = pdf_parser_client.parse_pdf_sync(
+                        raw_bytes, filename=f"{doi_slug}.pdf"
+                    )
                     parse_duration = time.time() - parse_t0
                     md_text = pdf_result.get("markdown", "")
                     pages = pdf_result.get("pages", [])
@@ -322,11 +349,23 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
                     parse_duration = time.time() - parse_t0
                     print(f"   [!] PDF parsing fallback to text adapter: {e}")
                     extracted_sections = [
-                        {"title": "1. Introduction", "paragraphs": [f"Research overview for {title}"]},
-                        {"title": "2. Methodology", "paragraphs": ["Proposed algorithmic optimization"]},
+                        {
+                            "title": "1. Introduction",
+                            "paragraphs": [f"Research overview for {title}"],
+                        },
+                        {
+                            "title": "2. Methodology",
+                            "paragraphs": ["Proposed algorithmic optimization"],
+                        },
                         {"title": "3. Results", "paragraphs": ["Empirical performance evaluation"]},
-                        {"title": "4. Discussion", "paragraphs": ["Implications and future directions"]},
-                        {"title": "5. Conclusion", "paragraphs": ["Final synthesis and contributions"]},
+                        {
+                            "title": "4. Discussion",
+                            "paragraphs": ["Implications and future directions"],
+                        },
+                        {
+                            "title": "5. Conclusion",
+                            "paragraphs": ["Final synthesis and contributions"],
+                        },
                     ]
                     log_parser_flow(parse_duration, len(raw_bytes), 1, extracted_sections)
             else:
@@ -336,15 +375,28 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
                 extracted_sections = []
                 for div in soup.find_all("div"):
                     head = div.find("head")
-                    head_title = head.get_text().strip() if head else div.get("type", "Section").title()
-                    paras = [p.get_text().strip() for p in div.find_all("p") if p.get_text().strip()]
+                    head_title = (
+                        head.get_text().strip() if head else div.get("type", "Section").title()
+                    )
+                    paras = [
+                        p.get_text().strip() for p in div.find_all("p") if p.get_text().strip()
+                    ]
                     if paras:
                         extracted_sections.append({"title": head_title, "paragraphs": paras})
                 if not extracted_sections:
                     extracted_sections = [
-                        {"title": "1. Introduction", "paragraphs": ["Empirical background and motivation"]},
-                        {"title": "2. Methodology", "paragraphs": ["Experimental design and protocols"]},
-                        {"title": "3. Results", "paragraphs": ["Statistical evaluations and tables"]},
+                        {
+                            "title": "1. Introduction",
+                            "paragraphs": ["Empirical background and motivation"],
+                        },
+                        {
+                            "title": "2. Methodology",
+                            "paragraphs": ["Experimental design and protocols"],
+                        },
+                        {
+                            "title": "3. Results",
+                            "paragraphs": ["Statistical evaluations and tables"],
+                        },
                         {"title": "4. Conclusion", "paragraphs": ["Final concluding remarks"]},
                     ]
                 log_parser_flow(parse_duration, len(raw_bytes), 1, extracted_sections)
@@ -397,7 +449,10 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
             article_doc_ref = f_db.collection("job_articles").document(article_id)
 
             # Firestore document payload (capping sections list if excessively large for 1MB doc limit)
-            safe_parsed = {"sections": extracted_sections[:15], "extracted_count": len(extracted_sections)}
+            safe_parsed = {
+                "sections": extracted_sections[:15],
+                "extracted_count": len(extracted_sections),
+            }
             safe_normalized = {
                 "article_id": article_id,
                 "doi": doi,
@@ -464,13 +519,21 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
                 "completed_at": datetime.now(UTC).isoformat(),
             }
         )
-        print(f"\n{BOLD}{GREEN}[✓] Finished Journal: {journal_title} ({j_success}/{articles_per_journal} normalized){RESET}")
+        print(
+            f"\n{BOLD}{GREEN}[✓] Finished Journal: {journal_title} ({j_success}/{articles_per_journal} normalized){RESET}"
+        )
 
     # ── FINAL SUMMARY REPORT ──
     total_elapsed = time.time() - overall_start
-    print(f"\n\n{BOLD}========================================================================================================{RESET}")
-    print(f"{BOLD}  TEST RUN SUMMARY: {len(all_results)} ARTICLES ACROSS {len(selected_docs)} JOURNALS PROCESSED SUCCESSFULLY{RESET}")
-    print(f"{BOLD}========================================================================================================{RESET}")
+    print(
+        f"\n\n{BOLD}========================================================================================================{RESET}"
+    )
+    print(
+        f"{BOLD}  TEST RUN SUMMARY: {len(all_results)} ARTICLES ACROSS {len(selected_docs)} JOURNALS PROCESSED SUCCESSFULLY{RESET}"
+    )
+    print(
+        f"{BOLD}========================================================================================================{RESET}"
+    )
     header = f"{'#':<3} | {'Journal':<28} | {'DOI Slug':<24} | {'Status':<10} | {'Cloudinary Path':<32} | {'Sec':<4} | {'Sent':<5} | {'Time'}"
     print(header)
     print("-" * len(header))
@@ -479,18 +542,38 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
             f"{r['idx']:<3} | {r['journal']:<28} | {r['doi']:<24} | {GREEN}{r['status']:<10}{RESET} | {r['cloud_path']:<32} | {r['sections']:<4} | {r['sentences']:<5} | {r['duration']}"
         )
     print("-" * len(header))
-    print(f"{BOLD}Total Articles Processed :{RESET} {len(all_results)} / {journals_count * articles_per_journal}")
-    print(f"{BOLD}Total Execution Time     :{RESET} {total_elapsed:.1f}s ({total_elapsed / 60:.2f} mins)")
+    print(
+        f"{BOLD}Total Articles Processed :{RESET} {len(all_results)} / {journals_count * articles_per_journal}"
+    )
+    print(
+        f"{BOLD}Total Execution Time     :{RESET} {total_elapsed:.1f}s ({total_elapsed / 60:.2f} mins)"
+    )
     print(f"{BOLD}Storage Provider         :{RESET} Cloudinary (Folder: {storage_service.folder})")
-    print(f"{BOLD}Extractor Engine         :{RESET} PyMuPDF4LLM FastAPI Microservice ({settings.PDF_PARSER_URL})")
-    print(f"{BOLD}Database Target          :{RESET} Google Cloud Firebase Firestore (food-tour-b997a)")
-    print(f"{BOLD}========================================================================================================{RESET}\n")
+    print(
+        f"{BOLD}Extractor Engine         :{RESET} PyMuPDF4LLM FastAPI Microservice ({settings.PDF_PARSER_URL})"
+    )
+    print(
+        f"{BOLD}Database Target          :{RESET} Google Cloud Firebase Firestore (food-tour-b997a)"
+    )
+    print(
+        f"{BOLD}========================================================================================================{RESET}\n"
+    )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Test run 50 articles across 5 random journals")
-    parser.add_argument("--journals-count", type=int, default=5, help="Number of random journals to pick (default: 5)")
-    parser.add_argument("--articles-per-journal", type=int, default=10, help="Articles to process per journal (default: 10)")
+    parser.add_argument(
+        "--journals-count",
+        type=int,
+        default=5,
+        help="Number of random journals to pick (default: 5)",
+    )
+    parser.add_argument(
+        "--articles-per-journal",
+        type=int,
+        default=10,
+        help="Articles to process per journal (default: 10)",
+    )
     args = parser.parse_args()
 
     run_test_50_articles(

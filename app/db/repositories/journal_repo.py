@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import uuid
-from typing import Any
-
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from app.db.repositories.base import BaseRepository, FirestoreDocument
@@ -22,7 +19,9 @@ class JournalRepository(BaseRepository):
             return None
         return FirestoreDocument(docs[0].to_dict(), doc_id=docs[0].id)
 
-    def list_journals(self, page: int = 1, per_page: int = 20) -> tuple[list[FirestoreDocument], int]:
+    def list_journals(
+        self, page: int = 1, per_page: int = 20
+    ) -> tuple[list[FirestoreDocument], int]:
         total = self.count()
         # Firestore ordering by title
         offset = (page - 1) * per_page

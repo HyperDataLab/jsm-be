@@ -83,7 +83,6 @@ class FetcherStage:
                     print(f"[FetcherStage] Europe PMC lookup exception for {doi}: {e}")
         return None
 
-
     @classmethod
     def _fetch_single_article(cls, article_info: dict, headers: dict) -> dict:
         article_id = article_info["id"]
@@ -94,14 +93,12 @@ class FetcherStage:
         year = article_info.get("year")
 
         raw_bytes: bytes | None = None
-        is_markdown: bool = False
 
         with httpx.Client(timeout=settings.HTTP_DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
             resp: httpx.Response | None = None
 
             if not oa_url:
                 raw_bytes = cls._try_europe_pmc(client, doi)
-                is_markdown = False
 
             try:
                 if not raw_bytes and oa_url:
@@ -126,7 +123,6 @@ class FetcherStage:
                     is_bot = cls._is_bot_interstitial(resp)
                     if resp.status_code != 200 or len(resp.content) < 500 or is_bot:
                         raw_bytes = cls._try_europe_pmc(client, doi)
-                        is_markdown = False
 
                     if (
                         not raw_bytes
@@ -146,7 +142,6 @@ class FetcherStage:
 
                         if is_xml:
                             raw_bytes = resp.content
-                            is_markdown = False
                         elif is_pdf:
                             doi_slug = cls._clean_doi_for_filename(doi)
                             try:
@@ -161,16 +156,12 @@ class FetcherStage:
                                         doi=doi,
                                         year=year,
                                     )
-                                    is_markdown = False
                                 else:
                                     raw_bytes = cls._try_europe_pmc(client, doi)
-                                    is_markdown = False
                             except Exception:
                                 raw_bytes = cls._try_europe_pmc(client, doi)
-                                is_markdown = False
                         else:
                             raw_bytes = cls._try_europe_pmc(client, doi)
-                            is_markdown = False
             except Exception:
                 # Network or parsing failure during download
                 pass
@@ -186,7 +177,6 @@ class FetcherStage:
         try:
             checksum = hashlib.sha256(raw_bytes).hexdigest()
             doi_slug = cls._clean_doi_for_filename(doi)
-            ext = ".xml"
             content_type = "application/xml"
             object_name = f"raw/{journal_id}/{doi_slug}.xml"
 

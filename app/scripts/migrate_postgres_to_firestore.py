@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
@@ -44,7 +43,11 @@ def migrate_simple_collection(
     collection_name: str,
     id_field: str = "id",
 ) -> int:
-    logger.info("Migrating table %s to Firestore collection '%s'...", model_class.__tablename__, collection_name)
+    logger.info(
+        "Migrating table %s to Firestore collection '%s'...",
+        model_class.__tablename__,
+        collection_name,
+    )
     stmt = select(model_class)
     records = list(db_session.scalars(stmt).all())
     total = len(records)
@@ -103,7 +106,11 @@ def migrate_articles_concurrently(db_session, firestore_db, max_workers: int = 1
                         "_total_sections": len(p_sections),
                     }
             data_str = json.dumps(fitted_data)
-            if len(data_str) > 850_000 and "normalized_data" in fitted_data and isinstance(fitted_data["normalized_data"], dict):
+            if (
+                len(data_str) > 850_000
+                and "normalized_data" in fitted_data
+                and isinstance(fitted_data["normalized_data"], dict)
+            ):
                 n_sections = fitted_data["normalized_data"].get("sections", [])
                 if isinstance(n_sections, list) and len(n_sections) > 25:
                     fitted_data["normalized_data"] = {
@@ -117,10 +124,11 @@ def migrate_articles_concurrently(db_session, firestore_db, max_workers: int = 1
             try:
                 ref.set(fitted_data)
                 break
-            except Exception as e:
+            except Exception:
                 if attempt == 2:
                     raise
                 import time
+
                 time.sleep(1)
 
         with counter_lock:
@@ -147,9 +155,13 @@ def run_full_migration():
     with session_factory() as db:
         u_count = migrate_simple_collection(db, firestore_db, User, "users")
         j_count = migrate_simple_collection(db, firestore_db, Journal, "journals")
-        c_count = migrate_simple_collection(db, firestore_db, JournalConfiguration, "journal_configurations")
+        c_count = migrate_simple_collection(
+            db, firestore_db, JournalConfiguration, "journal_configurations"
+        )
         job_count = migrate_simple_collection(db, firestore_db, AnalysisJob, "analysis_jobs")
-        e_count = migrate_simple_collection(db, firestore_db, ManuscriptEvaluation, "manuscript_evaluations")
+        e_count = migrate_simple_collection(
+            db, firestore_db, ManuscriptEvaluation, "manuscript_evaluations"
+        )
         a_count = migrate_articles_concurrently(db, firestore_db, max_workers=12)
 
     logger.info("=== MIGRATION SUMMARY ===")

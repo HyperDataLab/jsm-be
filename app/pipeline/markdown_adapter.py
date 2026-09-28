@@ -196,11 +196,11 @@ class MarkdownToTeiXml:
             "    <teiHeader>",
             "        <fileDesc>",
             "            <titleStmt>",
-            f"                <title level=\"a\" type=\"main\">{clean_title}</title>",
+            f'                <title level="a" type="main">{clean_title}</title>',
             "            </titleStmt>",
             "            <publicationStmt>",
             f"                <date>{y_str}</date>",
-            f"                <idno type=\"DOI\">{clean_doi}</idno>",
+            f'                <idno type="DOI">{clean_doi}</idno>',
             "            </publicationStmt>",
             "        </fileDesc>",
             "    </teiHeader>",
@@ -233,4 +233,3 @@ class MarkdownToTeiXml:
         xml_lines.append("</TEI>")
 
         return "\n".join(xml_lines).encode("utf-8")
-

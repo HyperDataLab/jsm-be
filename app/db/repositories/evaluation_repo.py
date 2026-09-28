@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import uuid
-from typing import Any
-
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from app.db.repositories.base import BaseRepository, FirestoreDocument
@@ -19,7 +16,9 @@ class EvaluationRepository(BaseRepository):
             query = self.collection.where(filter=FieldFilter("user_id", "==", str(user_id)))
             all_docs = [FirestoreDocument(d.to_dict(), doc_id=d.id) for d in query.stream()]
         else:
-            all_docs = [FirestoreDocument(d.to_dict(), doc_id=d.id) for d in self.collection.stream()]
+            all_docs = [
+                FirestoreDocument(d.to_dict(), doc_id=d.id) for d in self.collection.stream()
+            ]
 
         all_docs.sort(key=lambda d: str(d.get("created_at", "")), reverse=True)
         total = len(all_docs)

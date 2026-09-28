@@ -103,16 +103,7 @@ def create_app() -> FastAPI:
         summary="Real-time Pipeline & Seeding Statistics",
     )
     def monitor_stats():
-        from sqlalchemy import func, select
 
-        from app.core.database import get_session_factory
-        from app.modules.journals.models import (
-            AnalysisJob,
-            ArticleStatus,
-            JobArticle,
-            Journal,
-            JournalConfiguration,
-        )
         from app.pipeline.pdf_parser_client import pdf_parser_client
         from app.pipeline.storage import storage_service
 
@@ -130,9 +121,10 @@ def create_app() -> FastAPI:
             pass
 
         try:
-            from app.core.firebase import get_firestore_client
             from google.cloud import firestore
             from google.cloud.firestore_v1.base_query import FieldFilter
+
+            from app.core.firebase import get_firestore_client
 
             f_db = get_firestore_client()
             total_normalized = (
@@ -168,7 +160,9 @@ def create_app() -> FastAPI:
 
             # Target 5 key OA journals for display (or top 5)
             target_issns = ["1932-6203", "2376-5992", "1471-2105", "2624-8212", "2045-2322"]
-            all_j_docs = [dict(d.to_dict(), doc_id=d.id) for d in f_db.collection("journals").stream()]
+            all_j_docs = [
+                dict(d.to_dict(), doc_id=d.id) for d in f_db.collection("journals").stream()
+            ]
             selected_j = [j for j in all_j_docs if j.get("issn_l") in target_issns]
             if len(selected_j) < 5:
                 selected_j = all_j_docs[:5]
@@ -249,7 +243,7 @@ def create_app() -> FastAPI:
 
         except Exception as err:
             logger.error("Firestore monitor stats query error: %s", err)
-            raise HTTPException(status_code=500, detail=f"Firestore error: {str(err)}")
+            raise HTTPException(status_code=500, detail=f"Firestore error: {str(err)}") from err
 
         return {
             "summary": {
