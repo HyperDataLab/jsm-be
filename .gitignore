@@ -3,6 +3,9 @@
 .venv/
 venv/
 env/
+*credentials*.json
+firebase-key.json
+firebase-*.json
 
 # Python
 __pycache__/

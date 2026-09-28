@@ -134,14 +134,12 @@ def run_recovery():
         print(f"  Total NormalizedArticles: {final_norm}")
         print(f"  Remaining Failed: {final_failed}")
 
-    if storage_service.use_minio:
-        objs = list(
-            storage_service.client.list_objects(
-                storage_service.bucket, prefix="raw/", recursive=True
-            )
-        )
-        mb = sum(o.size for o in objs) / (1024 * 1024)
-        print(f"  Total Raw Objects in MinIO: {len(objs)} files ({mb:.2f} MB)")
+    try:
+        count, mb = storage_service.get_stats(prefix="raw/")
+        provider = "Cloudinary" if storage_service.use_cloudinary else "Local Disk"
+        print(f"  Total Raw Objects ({provider}): {count} files ({mb:.2f} MB)")
+    except Exception as e:
+        print(f"  [!] Storage status check error: {e}")
     print("=" * 80)
 
 

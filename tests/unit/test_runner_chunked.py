@@ -118,7 +118,7 @@ def test_runner_zero_disk_cleanup():
         patch.object(ParserStage, "run", return_value=1),
         patch.object(NormalizerStage, "run", return_value=1),
         patch("app.pipeline.runner.settings.AUTO_CLEANUP_RAW_FILES", True),
-        patch("app.pipeline.runner.settings.MINIO_PREFIX", "raw"),
+        patch("app.pipeline.runner.settings.STORAGE_PREFIX", "raw"),
         patch("app.pipeline.storage.storage_service", mock_storage),
     ):
         result = run_pipeline_for_job(str(job_id))
