@@ -58,27 +58,31 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6380/0"
     REDIS_PORT: int = 6380
 
-    # ── 8. Ephemeral / Canonical Object Storage (MinIO) ───────────
-    MINIO_ENDPOINT: str = "localhost:9000"
-    MINIO_ACCESS_KEY: str = "minioadmin"
-    MINIO_SECRET_KEY: str = "minioadminpassword"
-    MINIO_BUCKET_NAME: str = "jsm-articles"
-    MINIO_PREFIX: str = "raw"
-    MINIO_SECURE: bool = False
-    MINIO_PORT: int = 9000
-    MINIO_CONSOLE_PORT: int = 9001
-    MINIO_BROWSER: str = "off"
+    # ── 8. Canonical Object Storage (Cloudinary) ──────────────────
+    CLOUDINARY_CLOUD_NAME: str | None = None
+    CLOUDINARY_API_KEY: str | None = None
+    CLOUDINARY_API_SECRET: str | None = None
+    CLOUDINARY_FOLDER: str = "jsm-articles"
+    CLOUDINARY_SECURE: bool = True
+
+    STORAGE_PREFIX: str = "raw"
     AUTO_CLEANUP_RAW_FILES: bool = False
 
     @property
     def minio_prefix(self) -> str:
-        return self.MINIO_PREFIX
+        """Backward compatibility property returning STORAGE_PREFIX."""
+        return self.STORAGE_PREFIX
 
-    # ── 9. PDF to TEI-XML Extraction (GROBID) ─────────────────────
-    GROBID_URL: str = "http://localhost:8070"
-    GROBID_PORT: int = 8070
-    GROBID_JAVA_OPTS: str = "-Xmx2g -Xms512m"
-    GROBID_TIMEOUT: float = 120.0
+    @property
+    def is_cloudinary_configured(self) -> bool:
+        return bool(
+            self.CLOUDINARY_CLOUD_NAME and self.CLOUDINARY_API_KEY and self.CLOUDINARY_API_SECRET
+        )
+
+    # ── 9. PDF Extraction (PyMuPDF4LLM Microservice) ──────────────
+    PDF_PARSER_URL: str = "http://localhost:8075"
+    PDF_PARSER_TIMEOUT: float = 60.0
+    DOCKER_PDF_PARSER_URL: str = "http://pdf-parser:8000"
 
     # ── 10. Pipeline Execution & Network Tuning ───────────────────
     HTTP_DOWNLOAD_TIMEOUT: float = 30.0
@@ -94,8 +98,10 @@ class Settings(BaseSettings):
     # ── 12. Docker Internal Network URLs ──────────────────────────
     DOCKER_DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@db:5432/jsm_db"
     DOCKER_REDIS_URL: str = "redis://redis:6379/0"
-    DOCKER_MINIO_ENDPOINT: str = "minio:9000"
-    DOCKER_GROBID_URL: str = "http://grobid:8070"
+
+    # ── 13. Firebase Firestore Database ───────────────────────────
+    FIREBASE_PROJECT_ID: str = "food-tour-b997a"
+    FIREBASE_CREDENTIALS_PATH: str = "firebase-credentials.json"
 
     @property
     def is_development(self) -> bool:

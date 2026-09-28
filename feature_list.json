@@ -58,5 +58,55 @@
     "verification_command": "pytest tests/",
     "notes": "Covers stories: P1, P2",
     "priority": "P1"
+  },
+  {
+    "id": "phase-01-minio-decommission",
+    "title": "MinIO Decommission & Cloudinary Storage Finalization",
+    "status": "passing",
+    "evidence": "MinIO container and volume removed, MINIO_* config purged, STORAGE_PREFIX standardized, test_storage_service.py passed 4/4 tests in 0.06s.",
+    "user_visible_behavior": "MinIO service, volume, and configuration are completely removed without breaking article storage.",
+    "verification_command": "pytest tests/unit/test_storage_service.py",
+    "notes": "Covers stories: US-01",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-02-pymupdf-parser-service",
+    "title": "PyMuPDF4LLM FastAPI Microservice",
+    "status": "passing",
+    "evidence": "Microservice scaffolded at services/pdf-parser with GET /health and POST /parse, docker-compose service added, test_pdf_parser_service.py passed 4/4 tests in 1.51s.",
+    "user_visible_behavior": "Dedicated FastAPI microservice at services/pdf-parser exposes GET /health and POST /parse.",
+    "verification_command": "pytest services/pdf-parser/tests/",
+    "notes": "Covers stories: US-02",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-03-backend-pdf-adapter",
+    "title": "Backend PDF Client, MarkdownSectionParser & GROBID Removal",
+    "status": "passing",
+    "evidence": "PdfParserClient and MarkdownSectionParser integrated into FetcherStage & ParserStage, GROBID container and grobid_client removed, 40/40 unit tests passing.",
+    "user_visible_behavior": "Main backend uses PdfParserClient and MarkdownSectionParser, removing GROBID container.",
+    "verification_command": "pytest tests/unit/test_fetcher_concurrent.py",
+    "notes": "Covers stories: US-03",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-04-firebase-firestore-migration",
+    "title": "Firebase Firestore Migration & pgAdmin Decommission",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "PostgreSQL and pgAdmin are replaced by Firebase Firestore document collections and Firebase Console.",
+    "verification_command": "pytest tests/integration/test_journals_api.py",
+    "notes": "Covers stories: US-04",
+    "priority": "P2"
+  },
+  {
+    "id": "phase-05-testing-and-verification",
+    "title": "Testing, System Verification & Documentation",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "End-to-end test verification passing 100% with no dead code or leftover GROBID/MinIO references.",
+    "verification_command": "pytest tests/",
+    "notes": "Covers stories: US-01, US-02, US-03, US-04",
+    "priority": "P1"
   }
 ]

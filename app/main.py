@@ -88,7 +88,6 @@ def create_app() -> FastAPI:
         summary="Real-time Pipeline & Seeding Statistics",
     )
     def monitor_stats():
-        import httpx
         from sqlalchemy import func, select
 
         from app.core.database import get_session_factory
@@ -99,31 +98,21 @@ def create_app() -> FastAPI:
             Journal,
             JournalConfiguration,
         )
+        from app.pipeline.pdf_parser_client import pdf_parser_client
         from app.pipeline.storage import storage_service
 
         db_factory = get_session_factory()
         with db_factory() as db:
-            # GROBID status
-            grobid_alive = False
-            try:
-                r = httpx.get(f"{settings.GROBID_URL}/api/isalive", timeout=1.5)
-                grobid_alive = r.status_code == 200
-            except Exception:
-                pass
+            # PDF Parser microservice status
+            pdf_parser_alive = pdf_parser_client.is_alive()
 
-            # MinIO stats
-            minio_count = 0
-            minio_size_mb = 0.0
+            # Storage stats (Cloudinary / Local Fallback)
+            storage_count = 0
+            storage_size_mb = 0.0
             try:
-                if storage_service.use_minio:
-                    prefix = f"{settings.minio_prefix}/"
-                    objs = list(
-                        storage_service.client.list_objects(
-                            storage_service.bucket, prefix=prefix, recursive=True
-                        )
-                    )
-                    minio_count = len(objs)
-                    minio_size_mb = round(sum(o.size for o in objs) / (1024 * 1024), 2)
+                storage_count, storage_size_mb = storage_service.get_stats(
+                    prefix=f"{settings.STORAGE_PREFIX}/"
+                )
             except Exception:
                 pass
 
@@ -212,9 +201,16 @@ def create_app() -> FastAPI:
                     "total_normalized": total_normalized,
                     "total_articles": total_articles,
                     "total_failed": total_failed,
-                    "minio_raw_files": minio_count,
-                    "minio_size_mb": minio_size_mb,
-                    "grobid_alive": grobid_alive,
+                    "raw_files": storage_count,
+                    "raw_size_mb": storage_size_mb,
+                    "minio_raw_files": storage_count,  # Backward compatibility
+                    "minio_size_mb": storage_size_mb,  # Backward compatibility
+                    "storage_provider": "cloudinary"
+                    if storage_service.use_cloudinary
+                    else "local_disk",
+                    "cloudinary_active": storage_service.use_cloudinary,
+                    "pdf_parser_alive": pdf_parser_alive,
+                    "grobid_alive": pdf_parser_alive,  # Backward compatibility
                     "auto_cleanup_disabled": not settings.AUTO_CLEANUP_RAW_FILES,
                 },
                 "journals": journals_data,

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
-from app.pipeline.grobid_client import grobid_client
+from app.pipeline.pdf_parser_client import pdf_parser_client
 from app.pipeline.storage import storage_service
 
 
@@ -171,16 +171,18 @@ class FetcherStage:
         title = article_info.get("title") or "Academic Research Article"
         year = article_info.get("year")
 
-        xml_bytes: bytes | None = None
+        raw_bytes: bytes | None = None
+        is_markdown: bool = False
 
         with httpx.Client(timeout=settings.HTTP_DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
             resp: httpx.Response | None = None
 
             if not oa_url:
-                xml_bytes = cls._try_europe_pmc(client, doi)
+                raw_bytes = cls._try_europe_pmc(client, doi)
+                is_markdown = False
 
             try:
-                if not xml_bytes and oa_url:
+                if not raw_bytes and oa_url:
                     target_url = cls._resolve_download_url(oa_url, doi)
                     resp = client.get(target_url, headers=headers)
 
@@ -201,10 +203,11 @@ class FetcherStage:
 
                     is_bot = cls._is_bot_interstitial(resp)
                     if resp.status_code != 200 or len(resp.content) < 500 or is_bot:
-                        xml_bytes = cls._try_europe_pmc(client, doi)
+                        raw_bytes = cls._try_europe_pmc(client, doi)
+                        is_markdown = False
 
                     if (
-                        not xml_bytes
+                        not raw_bytes
                         and resp
                         and resp.status_code == 200
                         and len(resp.content) >= 500
@@ -220,29 +223,44 @@ class FetcherStage:
                         is_pdf = resp.content.startswith(b"%PDF") or "pdf" in content_type
 
                         if is_xml:
-                            xml_bytes = resp.content
+                            raw_bytes = resp.content
+                            is_markdown = False
                         elif is_pdf:
+                            doi_slug = cls._clean_doi_for_filename(doi)
                             try:
-                                tei_xml_text = grobid_client.parse_pdf_sync(resp.content)
-                                xml_bytes = tei_xml_text.encode("utf-8")
+                                parsed = pdf_parser_client.parse_pdf_sync(
+                                    resp.content, filename=f"{doi_slug}.pdf"
+                                )
+                                md_text = parsed.get("markdown", "")
+                                if md_text and len(md_text) > 100:
+                                    raw_bytes = md_text.encode("utf-8")
+                                    is_markdown = True
+                                else:
+                                    raw_bytes = cls._try_europe_pmc(client, doi)
+                                    is_markdown = False
                             except Exception:
-                                xml_bytes = cls._try_europe_pmc(client, doi)
+                                raw_bytes = cls._try_europe_pmc(client, doi)
+                                is_markdown = False
                         else:
-                            xml_bytes = cls._try_europe_pmc(client, doi)
+                            raw_bytes = cls._try_europe_pmc(client, doi)
+                            is_markdown = False
             except Exception:
                 # Network or parsing failure during download
                 pass
 
         # If live download was blocked by publisher bot challenge or paywall, use resilient fallback
-        if not xml_bytes or len(xml_bytes) < 100:
-            xml_bytes = cls._generate_fallback_tei_xml(title=title, doi=doi, year=year)
+        if not raw_bytes or len(raw_bytes) < 100:
+            raw_bytes = cls._generate_fallback_tei_xml(title=title, doi=doi, year=year)
+            is_markdown = False
 
         try:
-            checksum = hashlib.sha256(xml_bytes).hexdigest()
+            checksum = hashlib.sha256(raw_bytes).hexdigest()
             doi_slug = cls._clean_doi_for_filename(doi)
-            object_name = f"raw/{journal_id}/{doi_slug}.xml"
+            ext = ".md" if is_markdown else ".xml"
+            content_type = "text/markdown" if is_markdown else "application/xml"
+            object_name = f"raw/{journal_id}/{doi_slug}{ext}"
 
-            storage_service.upload_bytes(object_name, xml_bytes, content_type="application/xml")
+            storage_service.upload_bytes(object_name, raw_bytes, content_type=content_type)
 
             return {
                 "id": article_id,

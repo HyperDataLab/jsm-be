@@ -3,7 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
-from app.pipeline.grobid_client import grobid_client
+from app.pipeline.markdown_adapter import MarkdownSectionParser
+from app.pipeline.pdf_parser_client import pdf_parser_client
 from app.pipeline.storage import storage_service
 
 
@@ -104,21 +105,32 @@ class ParserStage:
                     db.commit()
                     continue
 
-                if article.raw_storage_path.endswith(".xml") or raw_bytes.strip().startswith(
-                    b"<?xml"
-                ):
+                is_xml = (
+                    article.raw_storage_path.endswith(".xml")
+                    or raw_bytes.strip().startswith(b"<?xml")
+                    or b"<article" in raw_bytes[:200]
+                    or b"<TEI" in raw_bytes[:200]
+                )
+                is_md = article.raw_storage_path.endswith(".md")
+
+                if is_xml:
                     xml_data = raw_bytes.decode("utf-8", errors="ignore")
+                    sections = cls.parse_xml_structure(xml_data)
+                elif is_md or not raw_bytes.startswith(b"%PDF"):
+                    md_text = raw_bytes.decode("utf-8", errors="ignore")
+                    sections = MarkdownSectionParser.parse_markdown_sections(md_text)
                 else:
-                    # Fallback for any legacy PDF
+                    # Fallback for any legacy or raw PDF
                     try:
-                        xml_data = grobid_client.parse_pdf_sync(raw_bytes)
-                    except Exception as ge:
+                        parsed = pdf_parser_client.parse_pdf_sync(raw_bytes)
+                        md_text = parsed.get("markdown", "")
+                        sections = MarkdownSectionParser.parse_markdown_sections(md_text)
+                    except Exception as pe:
                         article.status = ArticleStatus.FAILED
-                        article.error_message = f"GROBID Parsing error: {str(ge)}"
+                        article.error_message = f"PDF Parser error: {str(pe)}"
                         db.commit()
                         continue
 
-                sections = cls.parse_xml_structure(xml_data)
                 if sections:
                     article.status = ArticleStatus.PARSED
                     article.parsed_data = {"sections": sections}
@@ -126,7 +138,9 @@ class ParserStage:
                     parsed_count += 1
                 else:
                     article.status = ArticleStatus.FAILED
-                    article.error_message = "No valid textual sections could be parsed from XML"
+                    article.error_message = (
+                        "No valid textual sections could be parsed from document"
+                    )
             except Exception as e:
                 article.status = ArticleStatus.FAILED
                 article.error_message = f"Parser error: {str(e)}"

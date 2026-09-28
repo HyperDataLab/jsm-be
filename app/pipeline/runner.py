@@ -175,10 +175,10 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         if settings.AUTO_CLEANUP_RAW_FILES:
             from app.pipeline.storage import storage_service
 
-            prefix = settings.MINIO_PREFIX
+            prefix = settings.STORAGE_PREFIX
             cleaned = storage_service.delete_prefix(f"{prefix}/{job.journal_id}/")
             print(
-                f"[PipelineRunner] Zero-disk cleanup completed ({cleaned} raw files removed from MinIO)."
+                f"[PipelineRunner] Zero-disk cleanup completed ({cleaned} raw files removed from storage)."
             )
 
         job.completed_at = datetime.now(UTC)

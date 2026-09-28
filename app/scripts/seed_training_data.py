@@ -193,8 +193,8 @@ def run_seeding(
     print(f"  Target per journal: {target_per_journal} articles")
     print(f"  Year range: {year_from} - {year_to}")
     print(f"  Dry run mode: {dry_run}")
-    print(f"  MinIO auto-cleanup disabled: {not settings.AUTO_CLEANUP_RAW_FILES}")
-    print(f"  GROBID URL: {settings.GROBID_URL}")
+    print(f"  Storage auto-cleanup disabled: {not settings.AUTO_CLEANUP_RAW_FILES}")
+    print(f"  PDF Parser URL: {settings.PDF_PARSER_URL}")
     print("=" * 80)
 
     # Filter catalog if requested
@@ -379,24 +379,16 @@ def run_seeding(
     print(f"  TOTALS: Harvested={total_harv}, Fetched={total_fetch}, Normalized={total_norm}")
     print(f"  Total Batch Time: {total_elapsed:.1f}s ({total_elapsed / 60:.2f} mins)")
 
-    # MinIO Verification
+    # Storage Verification
     try:
-        if storage_service.use_minio:
-            prefix = f"{settings.MINIO_PREFIX}/"
-            objects = list(
-                storage_service.client.list_objects(
-                    storage_service.bucket, prefix=prefix, recursive=True
-                )
-            )
-            total_size_mb = sum(obj.size for obj in objects) / (1024 * 1024)
-            print("\n  [MinIO Storage Status]")
-            print(f"  Bucket: {storage_service.bucket}")
-            print(f"  Raw files stored: {len(objects)} files ({total_size_mb:.2f} MB)")
-            print("  Raw files retained permanently (no zero-disk cleanup): True")
-        else:
-            print("  [Storage Status] Local disk storage active.")
+        count, size_mb = storage_service.get_stats(prefix=f"{settings.STORAGE_PREFIX}/")
+        provider = "Cloudinary" if storage_service.use_cloudinary else "Local Disk"
+        print(f"\n  [{provider} Storage Status]")
+        print(f"  Folder/Bucket: {storage_service.folder}")
+        print(f"  Raw files stored: {count} files ({size_mb:.2f} MB)")
+        print("  Raw files retained permanently (no zero-disk cleanup): True")
     except Exception as e:
-        print(f"  [!] MinIO status check error: {e}")
+        print(f"  [!] Storage status check error: {e}")
 
     print("=" * 90)
 
