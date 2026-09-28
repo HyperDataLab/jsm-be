@@ -26,7 +26,7 @@ jobs:
           port: ${{ secrets.SSH_PORT || 22 }} # Thường là 22
           script: |
             # Đường dẫn tới thư mục project trên server
-            cd /path/to/your/project/jsm-be
+            cd /root/jsm
             
             # Kéo code mới nhất từ nhánh tương ứng
             git fetch origin
@@ -34,9 +34,9 @@ jobs:
             git pull origin ${{ github.ref_name }}
             
             # Khởi động lại các container với build mới nhất
-            docker compose -f docker-compose.yml build
-            docker compose -f docker-compose.yml down
-            docker compose -f docker-compose.yml up -d
+            docker compose -f docker-compose.prod.yml build
+            docker compose -f docker-compose.prod.yml down
+            docker compose -f docker-compose.prod.yml up -d
             
             # (Tuỳ chọn) Dọn dẹp image không sử dụng để giải phóng dung lượng
             docker image prune -f

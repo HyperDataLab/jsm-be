@@ -1,0 +1,102 @@
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: jsm_db_prod
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-jsm_db}
+    # KHÔNG expose port db ra ngoài host để bảo mật, các container trong mạng tự gọi qua tên 'db'
+    volumes:
+      - postgres_data_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-jsm_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: jsm_redis_prod
+    restart: always
+    # KHÔNG expose port redis ra host để bảo mật
+    volumes:
+      - redis_data_prod:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  pdf-parser:
+    build:
+      context: ./services/pdf-parser
+    container_name: jsm_pdf_parser_prod
+    restart: always
+    # Chỉ expose nội bộ (8000)
+    expose:
+      - "8000"
+
+  api:
+    build: .
+    container_name: jsm_api_prod
+    restart: always
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://postgres:postgres@db:5432/jsm_db}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CLOUDINARY_FOLDER: ${CLOUDINARY_FOLDER:-jsm-articles}
+      CLOUDINARY_SECURE: ${CLOUDINARY_SECURE:-true}
+      PDF_PARSER_URL: ${DOCKER_PDF_PARSER_URL:-http://pdf-parser:8000}
+      AUTO_CLEANUP_RAW_FILES: ${AUTO_CLEANUP_RAW_FILES:-true} # Nên bật cleanup trên prod
+    ports:
+      - "${API_PORT:-8000}:8000" # Mở port cho API ra ngoài public host
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      pdf-parser:
+        condition: service_started
+    volumes:
+      # Không mount code `.:/app` để dùng đúng code đã build trong Image, tránh bị ghi đè.
+      # Chỉ mount thư mục chứa dữ liệu tĩnh hoặc file upload trung gian
+      - ./storage:/app/storage
+    # Tự động chạy migration database trước khi start server, chạy nhiều workers
+    command: bash -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4"
+
+  worker:
+    build: .
+    container_name: jsm_worker_prod
+    restart: always
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://postgres:postgres@db:5432/jsm_db}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CLOUDINARY_FOLDER: ${CLOUDINARY_FOLDER:-jsm-articles}
+      CLOUDINARY_SECURE: ${CLOUDINARY_SECURE:-true}
+      PDF_PARSER_URL: ${DOCKER_PDF_PARSER_URL:-http://pdf-parser:8000}
+      AUTO_CLEANUP_RAW_FILES: ${AUTO_CLEANUP_RAW_FILES:-true}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      pdf-parser:
+        condition: service_started
+    volumes:
+      - ./storage:/app/storage
+    command: python -m app.pipeline.worker
+
+volumes:
+  postgres_data_prod:
+  redis_data_prod:
