@@ -1,0 +1,43 @@
+name: Continuous Deployment
+
+on:
+  push:
+    branches:
+      - main
+      - dev  # Bật CD trên cả nhánh dev (bạn có thể tuỳ chỉnh)
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy to Server via SSH
+    runs-on: ubuntu-latest
+    # Nếu muốn deploy chỉ chạy sau khi CI pass, hãy thêm needs:
+    # needs: [ci_job_name] 
+
+    steps:
+      - name: 🚀 Deploy to SSH Server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }} # Thường là 22
+          script: |
+            # Đường dẫn tới thư mục project trên server
+            cd /path/to/your/project/jsm-be
+            
+            # Kéo code mới nhất từ nhánh tương ứng
+            git fetch origin
+            git checkout ${{ github.ref_name }}
+            git pull origin ${{ github.ref_name }}
+            
+            # Khởi động lại các container với build mới nhất
+            docker compose -f docker-compose.yml build
+            docker compose -f docker-compose.yml down
+            docker compose -f docker-compose.yml up -d
+            
+            # (Tuỳ chọn) Dọn dẹp image không sử dụng để giải phóng dung lượng
+            docker image prune -f
