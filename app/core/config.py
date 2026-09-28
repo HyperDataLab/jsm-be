@@ -90,10 +90,6 @@ class Settings(BaseSettings):
     PIPELINE_CHUNK_SIZE: int = 30
     PIPELINE_CONCURRENCY: int = 5
 
-    # ── 11. Database Management UI (pgAdmin 4) ────────────────────
-    PGADMIN_PORT: int = 5050
-    PGADMIN_DEFAULT_EMAIL: str = "admin@jsm.dev"
-    PGADMIN_DEFAULT_PASSWORD: str = "admin"
 
     # ── 12. Docker Internal Network URLs ──────────────────────────
     DOCKER_DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@db:5432/jsm_db"

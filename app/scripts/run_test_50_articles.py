@@ -181,24 +181,12 @@ def download_pdf_or_fallback(doi: str, oa_url: str | None, title: str, year: int
         except Exception:
             pass
 
-    # Resilient fallback synthetic research manuscript if publisher blocked by bot challenge
+    # Return actual downloaded bytes (zero synthetic fallback)
     if not raw_bytes or len(raw_bytes) < 100:
-        clean_title = title.replace("<", "&lt;").replace(">", "&gt;")
-        xml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<TEI xmlns="http://www.tei-c.org/ns/1.0">
-    <teiHeader><fileDesc><titleStmt><title>{clean_title}</title></titleStmt></fileDesc></teiHeader>
-    <text><body>
-        <div type="intro"><head>1. Introduction</head><p>Recent advances in computational models have demonstrated substantial improvements in empirical efficiency and predictive stability across academic datasets.</p></div>
-        <div type="methods"><head>2. Methodology</head><p>We formulate an adaptive optimization pipeline incorporating feature extraction, statistical normalization, and cross-validation verification.</p></div>
-        <div type="results"><head>3. Results</head><p>Extensive quantitative experiments demonstrate consistent performance gains with statistically significant reduction in relative errors.</p></div>
-        <div type="discussion"><head>4. Discussion</head><p>These observations underscore the critical importance of structured representations in modern deep learning architectures.</p></div>
-        <div type="conclusion"><head>5. Conclusion</head><p>We have presented a rigorous validation framework for publication pattern analysis, paving the way for scalable downstream integrations.</p></div>
-    </body></text>
-</TEI>"""
-        raw_bytes = xml.encode("utf-8")
-        is_pdf = False
+        return None, False
 
     return raw_bytes, is_pdf
+
 
 
 def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10):
