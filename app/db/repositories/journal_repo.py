@@ -19,6 +19,16 @@ class JournalRepository(BaseRepository):
             return None
         return FirestoreDocument(docs[0].to_dict(), doc_id=docs[0].id)
 
+    def get_by_issn(self, issn: str) -> FirestoreDocument | None:
+        docs = list(
+            self.collection.where(filter=FieldFilter("issn_l", "==", issn))
+            .limit(1)
+            .stream()
+        )
+        if not docs:
+            return None
+        return FirestoreDocument(docs[0].to_dict(), doc_id=docs[0].id)
+
     def list_journals(
         self, page: int = 1, per_page: int = 20
     ) -> tuple[list[FirestoreDocument], int]:

@@ -1,6 +1,6 @@
 import hashlib
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -149,7 +149,7 @@ def update_user(
             )
 
     # Apply updates
-    payload = {}
+    payload: dict[str, Any] = {}
     if req.full_name is not None:
         payload["full_name"] = req.full_name
     if req.role is not None:

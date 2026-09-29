@@ -236,7 +236,7 @@ class StudentManuscriptService:
         target_journal_id: str,
         include_exemplars: bool = True,
         db: Any = None,
-        user_id: uuid.UUID | None = None,
+        user_id: str | uuid.UUID | None = None,
     ):
         import time
 
@@ -653,8 +653,7 @@ class StudentManuscriptService:
             if db is not None and user_id is not None:
                 try:
                     eval_record = cls.save_evaluation(
-                        db=db,
-                        user_id=user_id,
+                        user_id=str(user_id) if user_id else None,
                         journal_id=str(target_journal_id),
                         journal_name=journal_title,
                         file_name=filename,
@@ -688,7 +687,7 @@ class StudentManuscriptService:
         target_journal_id: str,
         include_exemplars: bool = True,
         db: Any = None,
-        user_id: uuid.UUID | None = None,
+        user_id: str | uuid.UUID | None = None,
     ) -> ManuscriptCheckResultResponse:
         """Executes full manuscript parsing, feature extraction, and benchmark alignment."""
         raw_text = cls.extract_text_from_file(file_bytes, filename)
@@ -995,8 +994,7 @@ class StudentManuscriptService:
         if db is not None and user_id is not None:
             try:
                 cls.save_evaluation(
-                    db=db,
-                    user_id=user_id,
+                    user_id=str(user_id) if user_id else None,
                     journal_id=str(target_journal_id),
                     journal_name=journal_title,
                     file_name=filename,

@@ -79,7 +79,7 @@ class HarvesterStage:
         seen_dois: set[str],
         start_page: int = 1,
         max_page_limit: int = 50,
-    ) -> tuple[list[dict], set[str], int, bool]:
+    ) -> tuple[list[Any], set[str], int, bool]:
         """Harvest up to `needed` unique research articles starting from `start_page`.
 
         Returns: (batch_articles, updated_seen_dois, next_page_cursor, is_exhausted)
@@ -91,7 +91,7 @@ class HarvesterStage:
         url = f"{settings.OPENALEX_BASE_URL}/works"
         page = start_page
         per_page = min(100, max(needed, 25))
-        batch_articles: list[dict] = []
+        batch_articles: list[Any] = []
         is_exhausted = False
 
         headers = {"User-Agent": f"JSM-Pipeline/1.0 (mailto:{settings.OPENALEX_EMAIL})"}

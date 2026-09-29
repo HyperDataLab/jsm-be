@@ -102,7 +102,7 @@ class ParserStage:
             )
 
             if not raw_storage_path:
-                updates = {"status": ArticleStatus.FAILED, "error_message": "Missing storage path"}
+                updates: dict[str, Any] = {"status": ArticleStatus.FAILED, "error_message": "Missing storage path"}
                 if hasattr(article, "status"):
                     article.status = updates["status"]
                     article.error_message = updates["error_message"]

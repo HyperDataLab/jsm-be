@@ -173,7 +173,9 @@ def get_current_user(
             update_payload["role"] = assigned_role
             updated = True
         if updated:
-            user = user_repo.update(str(user.id), update_payload)
+            updated_user = user_repo.update(str(user.id), update_payload)
+            if updated_user:
+                user = updated_user
 
     if not user.is_active:
         raise ForbiddenException(detail="Tài khoản này đã bị vô hiệu hóa trong hệ thống.")
@@ -225,9 +227,11 @@ def get_optional_current_user(
                 update_payload["role"] = assigned_role
                 updated = True
             if updated:
-                user = user_repo.update(str(user.id), update_payload)
+                updated_user = user_repo.update(str(user.id), update_payload)
+                if updated_user:
+                    user = updated_user
 
-        if not user.is_active:
+        if not user or not user.is_active:
             return None
 
         return user

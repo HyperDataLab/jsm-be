@@ -126,7 +126,7 @@ def ensure_journal_and_config(
     else:
         print(f"  [*] Found existing Journal: {journal.title} (ID: {journal.id})")
 
-    config = journal_config_repo.get_by_journal_id(str(journal.id))
+    config = journal_config_repo.get_active_configuration(str(journal.id))
 
     if not config:
         print(
@@ -146,7 +146,7 @@ def ensure_journal_and_config(
         print(
             f"  [*] Updating Configuration: target={target_articles}, years={year_from}-{year_to}"
         )
-        config = journal_config_repo.update(
+        updated_config = journal_config_repo.update(
             str(config.id),
             {
                 "target_articles": target_articles,
@@ -156,6 +156,8 @@ def ensure_journal_and_config(
                 "is_active": True,
             },
         )
+        if updated_config:
+            config = updated_config
 
     return journal, config
 

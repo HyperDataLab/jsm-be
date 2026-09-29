@@ -77,9 +77,9 @@ class JobService:
     @staticmethod
     def get_job_metrics(job_id: str | uuid.UUID) -> dict:
         articles = job_article_repo.list_by_job(str(job_id))
-        counts = {}
+        counts: dict[str, int] = {}
         for a in articles:
-            st = a.get("status")
+            st = str(a.get("status", ""))
             counts[st] = counts.get(st, 0) + 1
 
         return {
@@ -123,7 +123,7 @@ class JobService:
         # We can update these directly via loop or batch.
         # (Assuming small number for now)
         for upd in updates:
-            job_article_repo.update(upd["id"], upd)
+            job_article_repo.update(str(upd["id"]), upd)
 
         job_repo.update(
             str(job_id),
@@ -146,10 +146,12 @@ class JobService:
             raise NotFoundException(f"Analysis job with ID {job_id} not found")
 
         if job.status not in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
-            job = job_repo.update(
+            updated_job = job_repo.update(
                 str(job_id),
                 {"status": JobStatus.CANCELLED, "completed_at": datetime.now(UTC).isoformat()},
             )
+            if updated_job:
+                job = updated_job
 
         job.metrics = JobService.get_job_metrics(str(job_id))
         return job

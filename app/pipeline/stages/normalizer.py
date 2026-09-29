@@ -113,7 +113,7 @@ class NormalizerStage:
                     )
 
             if normalized_sections:
-                updates = {
+                updates: dict[str, Any] = {
                     "status": ArticleStatus.NORMALIZED,
                     "normalized_data": {
                         "article_id": art_id,

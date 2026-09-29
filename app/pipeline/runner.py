@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
+from typing import Any
 
 from app.core.config import settings
+from app.db.repositories.base import FirestoreDocument
 from app.db.repositories.job_article_repo import job_article_repo
 from app.db.repositories.job_repo import job_repo
 from app.db.repositories.journal_config_repo import journal_config_repo
@@ -23,9 +25,16 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         journal = journal_repo.get(str(job.journal_id))
         config = journal_config_repo.get(str(job.configuration_id))
 
+        def refresh_job() -> FirestoreDocument:
+            j = job_repo.get(job_id_str)
+            if not j:
+                raise ValueError(f"Job {job_id_str} not found in DB")
+            j.journal = journal
+            j.configuration = config
+            return j
+
         # Attach to job for convenience in stages
-        job.journal = journal
-        job.configuration = config
+        job = refresh_job()
 
         print(
             f"[PipelineRunner] Starting job {job.id} for journal {journal.title if journal else 'Unknown'}"
@@ -40,23 +49,19 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                 "progress": 5.0,
             },
         )
-        job = job_repo.get(job_id_str)
-        job.journal = journal
-        job.configuration = config
+        job = refresh_job()
 
         # 1. HARVESTER: Harvest initial batch
         print("[PipelineRunner] Stage 1: Harvesting metadata...")
         h_count = HarvesterStage.run(job)
 
-        job = job_repo.get(job_id_str)
+        job = refresh_job()
         if job.status == JobStatus.CANCELLED:
             print(f"[PipelineRunner] Job {job.id} was cancelled after Harvester stage.")
             return {"job_id": job_id_str, "status": "CANCELLED"}
 
         job_repo.update(job_id_str, {"progress": 10.0})
-        job = job_repo.get(job_id_str)
-        job.journal = journal
-        job.configuration = config
+        job = refresh_job()
 
         print(f"[PipelineRunner] Harvested initial {h_count} articles.")
 
@@ -93,9 +98,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         harvest_queue.sort(key=lambda x: str(x.get("created_at", "")))
 
         while clean_count < target_count:
-            job = job_repo.get(job_id_str)
-            job.journal = journal
-            job.configuration = config
+            job = refresh_job()
 
             if job.status == JobStatus.CANCELLED:
                 print(f"[PipelineRunner] Job {job.id} was cancelled.")
@@ -104,9 +107,9 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             needed = min(chunk_size, target_count - clean_count)
 
             # Pull up to `needed` from existing queue
-            batch = []
+            batch: list[Any] = []
             if harvest_queue:
-                batch = harvest_queue[:needed]
+                batch = list(harvest_queue[:needed])
                 harvest_queue = harvest_queue[needed:]
 
             # If queue is empty / short, and budget allows, harvest substitute slice from OpenAlex
@@ -141,12 +144,12 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                     "current_step": f"FETCHING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"
                 },
             )
-            job = job_repo.get(job_id_str)
+            job = refresh_job()
 
             f_count = FetcherStage.run(job, articles=batch, max_workers=concurrency)
             total_fetched += f_count
 
-            job = job_repo.get(job_id_str)
+            job = refresh_job()
             if job.status == JobStatus.CANCELLED:
                 print(
                     f"[PipelineRunner] Job {job.id} cancelled after Fetcher in batch {batch_num}."
@@ -158,12 +161,12 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                 job_id_str,
                 {"current_step": f"PARSING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"},
             )
-            job = job_repo.get(job_id_str)
+            job = refresh_job()
 
             p_count = ParserStage.run(job, articles=batch)
             total_parsed += p_count
 
-            job = job_repo.get(job_id_str)
+            job = refresh_job()
             if job.status == JobStatus.CANCELLED:
                 print(f"[PipelineRunner] Job {job.id} cancelled after Parser in batch {batch_num}.")
                 return {"job_id": job_id_str, "status": "CANCELLED"}
@@ -175,13 +178,13 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                     "current_step": f"NORMALIZING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"
                 },
             )
-            job = job_repo.get(job_id_str)
+            job = refresh_job()
 
             n_count = NormalizerStage.run(job, articles=batch)
             total_normalized += n_count
             clean_count += n_count
 
-            job = job_repo.get(job_id_str)
+            job = refresh_job()
             if job.status == JobStatus.CANCELLED:
                 print(
                     f"[PipelineRunner] Job {job.id} cancelled after Normalizer in batch {batch_num}."
@@ -198,7 +201,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             # Incremental progress: 10% to 95%
             chunk_progress = 10.0 + min(85.0, (float(clean_count) / float(target_count)) * 85.0)
             job_repo.update(job_id_str, {"progress": round(chunk_progress, 1)})
-            job = job_repo.get(job_id_str)
+            job = refresh_job()
 
             print(
                 f"[PipelineRunner] Batch {batch_num} committed. "
@@ -215,7 +218,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                 f"[PipelineRunner] Zero-disk cleanup completed ({cleaned} raw files removed from storage)."
             )
 
-        final_update = {"completed_at": datetime.now(UTC).isoformat()}
+        final_update: dict[str, Any] = {"completed_at": datetime.now(UTC).isoformat()}
 
         if clean_count >= target_count:
             final_update["current_step"] = "COMPLETED"

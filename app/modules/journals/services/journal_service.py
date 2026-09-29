@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 
 from app.common.exceptions.http_exceptions import BadRequestException, NotFoundException
 from app.db.repositories.base import FirestoreDocument
@@ -17,7 +18,7 @@ class JournalService:
         journal = journal_repo.get_by_openalex_id(req.openalex_id)
         if journal:
             updated = False
-            payload = {}
+            payload: dict[str, Any] = {}
             if req.works_count and (not journal.works_count or journal.works_count == 0):
                 payload["works_count"] = req.works_count
                 updated = True
@@ -28,7 +29,9 @@ class JournalService:
                 payload["field"] = req.field
                 updated = True
             if updated:
-                journal = journal_repo.update(str(journal.id), payload)
+                updated_j = journal_repo.update(str(journal.id), payload)
+                if updated_j:
+                    journal = updated_j
             return journal
 
         works_count = req.works_count
@@ -129,7 +132,10 @@ class JournalService:
     ) -> FirestoreDocument:
         config = JournalService.get_configuration(config_id)
         update_data = req.model_dump(exclude_unset=True)
-        return journal_config_repo.update(str(config.id), update_data)
+        updated = journal_config_repo.update(str(config.id), update_data)
+        if not updated:
+            raise NotFoundException(f"Configuration with ID {config_id} not found")
+        return updated
 
     @staticmethod
     def delete_configuration(config_id: str | uuid.UUID) -> None:

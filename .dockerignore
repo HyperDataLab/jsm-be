@@ -1,0 +1,38 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+env.bak/
+venv.bak/
+.agents/
+
+# Storage / Artifacts
+storage/
+temp/
+logs/
+*.log
+
+# Git
+.git/
+.gitignore
+.github/
+
+# IDE
+.vscode/
+.idea/
+
+# Environment and secrets
+.env
+.env.*
+firebase-credentials.json
+*.pem
+
+# Tests
+tests/
+.pytest_cache/
+coverage.xml
+htmlcov/
