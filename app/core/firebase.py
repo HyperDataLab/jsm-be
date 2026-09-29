@@ -22,21 +22,33 @@ def get_firestore_client() -> FirestoreClient:
 
     # Check if Firebase is already initialized
     if not firebase_admin._apps:
-        creds_path = Path(settings.FIREBASE_CREDENTIALS_PATH)
-        if not creds_path.is_absolute():
-            # Resolve relative to project root
-            project_root = Path(__file__).resolve().parents[2]
-            creds_path = project_root / settings.FIREBASE_CREDENTIALS_PATH
+        cred = None
+        if settings.FIREBASE_CREDENTIALS_JSON:
+            import json
 
-        if not creds_path.exists():
-            raise FileNotFoundError(
-                f"Firebase credentials file not found at '{creds_path}'. "
-                "Please go to Firebase Console -> Project Settings -> Service accounts -> "
-                f"'Generate new private key' and save the JSON file to '{creds_path}'."
-            )
+            try:
+                cred_dict = json.loads(settings.FIREBASE_CREDENTIALS_JSON)
+                cred = credentials.Certificate(cred_dict)
+                logger.info("Initializing Firebase Admin SDK with credentials from FIREBASE_CREDENTIALS_JSON")
+            except Exception as e:
+                logger.error("Failed to parse FIREBASE_CREDENTIALS_JSON: %s", e)
 
-        logger.info("Initializing Firebase Admin SDK with credentials: %s", creds_path)
-        cred = credentials.Certificate(str(creds_path))
+        if not cred:
+            creds_path = Path(settings.FIREBASE_CREDENTIALS_PATH)
+            if not creds_path.is_absolute():
+                # Resolve relative to project root
+                project_root = Path(__file__).resolve().parents[2]
+                creds_path = project_root / settings.FIREBASE_CREDENTIALS_PATH
+
+            if not creds_path.exists():
+                raise FileNotFoundError(
+                    f"Firebase credentials not found. Either provide FIREBASE_CREDENTIALS_JSON in .env "
+                    f"or place '{settings.FIREBASE_CREDENTIALS_PATH}' at '{creds_path}'."
+                )
+
+            logger.info("Initializing Firebase Admin SDK with credentials file: %s", creds_path)
+            cred = credentials.Certificate(str(creds_path))
+
         firebase_admin.initialize_app(
             cred,
             options={"projectId": settings.FIREBASE_PROJECT_ID},

@@ -10,6 +10,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - jsm_global_network
 
   pdf-parser:
     image: ${IMAGE_PDF_PARSER:-ghcr.io/researchpulse/jsm-be/pdf-parser:latest}
@@ -24,6 +26,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
+    networks:
+      - jsm_global_network
 
   api:
     image: ${IMAGE_BACKEND:-ghcr.io/researchpulse/jsm-be/backend:latest}
@@ -50,6 +54,11 @@ services:
         condition: service_healthy
     volumes:
       - storage_prod:/app/storage
+      - ./firebase-credentials.json:/app/firebase-credentials.json:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - jsm_global_network
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
 
   worker:
@@ -75,6 +84,11 @@ services:
         condition: service_healthy
     volumes:
       - storage_prod:/app/storage
+      - ./firebase-credentials.json:/app/firebase-credentials.json:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - jsm_global_network
     command: python -m app.pipeline.worker
 
   rq-dashboard:
@@ -88,7 +102,21 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    networks:
+      - jsm_global_network
 
 volumes:
   redis_data_prod:
   storage_prod:
+
+# Định nghĩa mạng dùng chung (Shared Network) để các project khác (ví dụ: jsm_fe, sso_auth)
+# nếu chạy bằng Docker Compose khác có thể join vào mạng 'jsm_global_network' này 
+# bằng cách cấu hình:
+# networks:
+#   default:
+#     name: jsm_global_network
+#     external: true
+networks:
+  jsm_global_network:
+    name: jsm_global_network
+    driver: bridge

@@ -89,6 +89,7 @@ class Settings(BaseSettings):
     # ── 13. Firebase Firestore Database ───────────────────────────
     FIREBASE_PROJECT_ID: str = "food-tour-b997a"
     FIREBASE_CREDENTIALS_PATH: str = "firebase-credentials.json"
+    FIREBASE_CREDENTIALS_JSON: str | None = None
 
     @property
     def is_development(self) -> bool:
