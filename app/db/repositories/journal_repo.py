@@ -21,9 +21,7 @@ class JournalRepository(BaseRepository):
 
     def get_by_issn(self, issn: str) -> FirestoreDocument | None:
         docs = list(
-            self.collection.where(filter=FieldFilter("issn_l", "==", issn))
-            .limit(1)
-            .stream()
+            self.collection.where(filter=FieldFilter("issn_l", "==", issn)).limit(1).stream()
         )
         if not docs:
             return None
