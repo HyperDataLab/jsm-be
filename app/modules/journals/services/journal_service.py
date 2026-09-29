@@ -2,7 +2,7 @@ import uuid
 from typing import Any
 
 from app.common.exceptions.http_exceptions import BadRequestException, NotFoundException
-from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.journal_config_repo import journal_config_repo
 from app.db.repositories.journal_repo import journal_repo
 from app.modules.journals.schemas import (
@@ -14,7 +14,7 @@ from app.modules.journals.schemas import (
 
 class JournalService:
     @staticmethod
-    def get_or_import_journal(req: JournalImportRequest) -> FirestoreDocument:
+    def get_or_import_journal(req: JournalImportRequest) -> DatabaseRecord:
         journal = journal_repo.get_by_openalex_id(req.openalex_id)
         if journal:
             updated = False
@@ -68,18 +68,18 @@ class JournalService:
         return journal_repo.create(journal_id, data)
 
     @staticmethod
-    def list_journals(page: int = 1, per_page: int = 20) -> tuple[list[FirestoreDocument], int]:
+    def list_journals(page: int = 1, per_page: int = 20) -> tuple[list[DatabaseRecord], int]:
         return journal_repo.list_journals(page=page, per_page=per_page)
 
     @staticmethod
-    def get_journal(journal_id: str | uuid.UUID) -> FirestoreDocument:
+    def get_journal(journal_id: str | uuid.UUID) -> DatabaseRecord:
         journal = journal_repo.get_by_id(str(journal_id))
         if not journal:
             raise NotFoundException(f"Journal with ID {journal_id} not found")
         return journal
 
     @staticmethod
-    def create_configuration(req: JournalConfigurationCreate) -> FirestoreDocument:
+    def create_configuration(req: JournalConfigurationCreate) -> DatabaseRecord:
         journal_id = str(req.journal_id) if req.journal_id else None
         if not journal_id:
             if req.openalex_journal:
@@ -105,9 +105,9 @@ class JournalService:
         return journal_config_repo.create(config_id, data)
 
     @staticmethod
-    def list_configurations() -> list[FirestoreDocument]:
+    def list_configurations() -> list[DatabaseRecord]:
         docs = [
-            FirestoreDocument(d.to_dict(), doc_id=d.id)
+            DatabaseRecord(d.to_dict(), doc_id=d.id)
             for d in journal_config_repo.collection.stream()
         ]
         docs.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
@@ -118,7 +118,7 @@ class JournalService:
         return docs
 
     @staticmethod
-    def get_configuration(config_id: str | uuid.UUID) -> FirestoreDocument:
+    def get_configuration(config_id: str | uuid.UUID) -> DatabaseRecord:
         config = journal_config_repo.get_by_id(str(config_id))
         if not config:
             raise NotFoundException(f"Configuration with ID {config_id} not found")
@@ -129,7 +129,7 @@ class JournalService:
     @staticmethod
     def update_configuration(
         config_id: str | uuid.UUID, req: JournalConfigurationUpdate
-    ) -> FirestoreDocument:
+    ) -> DatabaseRecord:
         config = JournalService.get_configuration(config_id)
         update_data = req.model_dump(exclude_unset=True)
         updated = journal_config_repo.update(str(config.id), update_data)

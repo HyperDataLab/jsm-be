@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from google.cloud.firestore_v1.base_query import FieldFilter
-
-from app.db.repositories.base import BaseRepository, FirestoreDocument
+from app.db.repositories.base import BaseRepository, DatabaseRecord
+from app.db.postgres import FieldFilter
 
 
 class EvaluationRepository(BaseRepository):
@@ -11,13 +10,13 @@ class EvaluationRepository(BaseRepository):
 
     def list_by_user(
         self, user_id: str | None = None, page: int = 1, per_page: int = 20
-    ) -> tuple[list[FirestoreDocument], int]:
+    ) -> tuple[list[DatabaseRecord], int]:
         if user_id:
             query = self.collection.where(filter=FieldFilter("user_id", "==", str(user_id)))
-            all_docs = [FirestoreDocument(d.to_dict(), doc_id=d.id) for d in query.stream()]
+            all_docs = [DatabaseRecord(d.to_dict(), doc_id=d.id) for d in query.stream()]
         else:
             all_docs = [
-                FirestoreDocument(d.to_dict(), doc_id=d.id) for d in self.collection.stream()
+                DatabaseRecord(d.to_dict(), doc_id=d.id) for d in self.collection.stream()
             ]
 
         all_docs.sort(key=lambda d: str(d.get("created_at", "")), reverse=True)

@@ -1,6 +1,6 @@
 """
 Test Seeder: Process 50 Articles Across 5 Random Journals
-With Detailed IN/OUT Flow Logging (OpenAlex -> Cloudinary -> PyMuPDF4LLM -> Firestore)
+With Detailed IN/OUT Flow Logging (OpenAlex -> Cloudinary -> PyMuPDF4LLM -> PostgreSQL)
 
 Usage:
     python -m app.scripts.run_test_50_articles
@@ -22,7 +22,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.core.config import settings
-from app.core.firebase import get_firestore_client
+from app.db.postgres import get_postgres_client
 from app.pipeline.markdown_adapter import MarkdownSectionParser
 from app.pipeline.pdf_parser_client import pdf_parser_client
 from app.pipeline.stages.normalizer import NormalizerStage
@@ -88,11 +88,11 @@ def log_normalizer_flow(mapped_sections: list, total_sentences: int, total_token
 
 
 def log_out_flow(doc_id: str, status: str, fields_count: int):
-    print(f"{BOLD}{GREEN}📤 [OUTPUT FLOW] Google Cloud Firebase Firestore Persistence{RESET}")
+    print(f"{BOLD}{GREEN}📤 [OUTPUT FLOW] PostgreSQL Persistence{RESET}")
     print(f"{GREEN}   Collection:{RESET} job_articles")
     print(f"{GREEN}   Doc ID    :{RESET} {doc_id}")
     print(f"{GREEN}   Status    :{RESET} {BOLD}{GREEN}{status}{RESET}")
-    print(f"{GREEN}   Payload   :{RESET} {fields_count} fields saved (100% Firestore NoSQL native)")
+    print(f"{GREEN}   Payload   :{RESET} {fields_count} fields saved (PostgreSQL JSONB backed)")
 
 
 def fetch_openalex_works_for_source(source_id: str, count: int = 15) -> list[dict]:
@@ -207,23 +207,23 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
         f"  Target: {journals_count} random journals x {articles_per_journal} articles = {journals_count * articles_per_journal} total"
     )
     print(
-        "  Backend: PyMuPDF4LLM Microservice (Port 8075) | Cloudinary | Firestore (food-tour-b997a)"
+        "  Backend: PyMuPDF4LLM Microservice (Port 8075) | Cloudinary | PostgreSQL"
     )
     print(f"  Timestamp: {datetime.now(UTC).isoformat()}")
     print(
         f"{BOLD}================================================================================{RESET}"
     )
 
-    f_db = get_firestore_client()
+    f_db = get_postgres_client()
     overall_start = time.time()
 
-    # 1. Fetch all journals from Firestore
+    # 1. Fetch all journals from PostgreSQL
     all_journal_docs = list(f_db.collection("journals").stream())
     if not all_journal_docs:
-        print(f"{RED}[!] No journals found in Firestore collection 'journals'!{RESET}")
+        print(f"{RED}[!] No journals found in PostgreSQL collection 'journals'!{RESET}")
         return
 
-    print(f"\n[*] Found {len(all_journal_docs)} total journals in Firestore database.")
+    print(f"\n[*] Found {len(all_journal_docs)} total journals in PostgreSQL database.")
 
     # 2. Pick N random journals
     selected_docs = random.sample(all_journal_docs, min(journals_count, len(all_journal_docs)))
@@ -255,7 +255,7 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
             f"{BOLD}{YELLOW}================================================================================{RESET}"
         )
 
-        # Create or update an AnalysisJob in Firestore
+        # Create or update an AnalysisJob in PostgreSQL
         job_id = str(uuid.uuid4())
         job_ref = f_db.collection("analysis_jobs").document(job_id)
         job_data = {
@@ -453,7 +453,7 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
             now_iso = datetime.now(UTC).isoformat()
             article_doc_ref = f_db.collection("job_articles").document(article_id)
 
-            # Firestore document payload (capping sections list if excessively large for 1MB doc limit)
+            # Database payload (capping sections list if excessively large for 1MB doc limit)
             safe_parsed = {
                 "sections": extracted_sections[:15],
                 "extracted_count": len(extracted_sections),
@@ -505,7 +505,7 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
                 }
             )
 
-            # Update job progress in Firestore
+            # Update job progress in PostgreSQL
             pct = round((a_idx / articles_per_journal) * 90.0 + 10.0, 1)
             job_ref.update(
                 {
@@ -515,7 +515,7 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
                 }
             )
 
-        # Mark job COMPLETED in Firestore
+        # Mark job COMPLETED in PostgreSQL
         job_ref.update(
             {
                 "status": "COMPLETED",
@@ -558,7 +558,7 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
         f"{BOLD}Extractor Engine         :{RESET} PyMuPDF4LLM FastAPI Microservice ({settings.PDF_PARSER_URL})"
     )
     print(
-        f"{BOLD}Database Target          :{RESET} Google Cloud Firebase Firestore (food-tour-b997a)"
+        f"{BOLD}Database Target          :{RESET} PostgreSQL"
     )
     print(
         f"{BOLD}========================================================================================================{RESET}\n"

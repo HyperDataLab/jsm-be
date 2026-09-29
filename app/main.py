@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Firestore doesn't require explicit schema creation
+    # The deployment's db-init service creates the PostgreSQL schema before startup.
     yield
 
 
@@ -96,6 +96,26 @@ def create_app() -> FastAPI:
         summary="Real-time Pipeline & Seeding Statistics",
     )
     def monitor_stats():
+        import json
+
+        from app.pipeline.queue import get_redis_connection
+
+        cache_key = "monitor:stats:v1"
+        cache_ttl_seconds = 300
+        cache = None
+        try:
+            cache = get_redis_connection()
+            cached_stats = cache.get(cache_key)
+        except Exception as cache_error:
+            # Keep monitoring available if Redis is temporarily unavailable.
+            logger.warning("Monitor stats cache unavailable: %s", cache_error)
+            cache = None
+            cached_stats = None
+        if cached_stats:
+            try:
+                return json.loads(cached_stats)
+            except (TypeError, ValueError) as cache_error:
+                logger.warning("Ignoring invalid cached monitor stats: %s", cache_error)
 
         from app.pipeline.pdf_parser_client import pdf_parser_client
         from app.pipeline.storage import storage_service
@@ -114,12 +134,9 @@ def create_app() -> FastAPI:
             pass
 
         try:
-            from google.cloud import firestore
-            from google.cloud.firestore_v1.base_query import FieldFilter
+            from app.db.postgres import FieldFilter, get_postgres_client
 
-            from app.core.firebase import get_firestore_client
-
-            f_db = get_firestore_client()
+            f_db = get_postgres_client()
             total_normalized = (
                 f_db.collection("job_articles")
                 .where(filter=FieldFilter("status", "==", "NORMALIZED"))
@@ -139,26 +156,43 @@ def create_app() -> FastAPI:
             from concurrent.futures import ThreadPoolExecutor
 
             # Map configs and latest jobs
-            cfg_docs = {
-                str(d.to_dict().get("journal_id")): d.to_dict()
-                for d in f_db.collection("journal_configurations").stream()
-            }
-            all_jobs = [d.to_dict() for d in f_db.collection("analysis_jobs").stream()]
+            # Only load configurations for the journals displayed below.
+            target_issns = ["1932-6203", "2376-5992", "1471-2105", "2624-8212", "2045-2322"]
+            target_j_docs = list(
+                f_db.collection("journals")
+                .where(filter=FieldFilter("issn_l", "in", target_issns))
+                .limit(5)
+                .stream()
+            )
+            if len(target_j_docs) < 5:
+                selected_j_docs = list(f_db.collection("journals").limit(5).stream())
+            else:
+                selected_j_docs = target_j_docs
+
+            selected_j = [dict(d.to_dict(), doc_id=d.id) for d in selected_j_docs]
+            selected_journal_ids = [str(j.get("id") or j["doc_id"]) for j in selected_j]
+            cfg_docs = {}
+            if selected_journal_ids:
+                cfg_docs = {
+                    str(d.to_dict().get("journal_id")): d.to_dict()
+                    for d in f_db.collection("journal_configurations")
+                    .where(filter=FieldFilter("journal_id", "in", selected_journal_ids))
+                    .stream()
+                }
+            # A bounded recent window is enough to find the latest displayed jobs.
+            all_jobs = [
+                d.to_dict()
+                for d in f_db.collection("analysis_jobs")
+                .order_by("created_at", direction="DESCENDING")
+                .limit(20)
+                .stream()
+            ]
             all_jobs.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
             latest_jobs = {}
             for job in all_jobs:
                 jid = str(job.get("journal_id", ""))
                 if jid and jid not in latest_jobs:
                     latest_jobs[jid] = job
-
-            # Target 5 key OA journals for display (or top 5)
-            target_issns = ["1932-6203", "2376-5992", "1471-2105", "2624-8212", "2045-2322"]
-            all_j_docs = [
-                dict(d.to_dict(), doc_id=d.id) for d in f_db.collection("journals").stream()
-            ]
-            selected_j = [j for j in all_j_docs if j.get("issn_l") in target_issns]
-            if len(selected_j) < 5:
-                selected_j = all_j_docs[:5]
 
             def fetch_journal_counts(j_dict):
                 jid = str(j_dict.get("id") or j_dict.get("doc_id"))
@@ -212,10 +246,10 @@ def create_app() -> FastAPI:
             # Sort journals by harvested count descending
             journals_data.sort(key=lambda x: x["total_harvested"], reverse=True)
 
-            # Recent articles from Firestore
+            # Recent articles from PostgreSQL
             recent_stream = (
                 f_db.collection("job_articles")
-                .order_by("updated_at", direction=firestore.Query.DESCENDING)
+                .order_by("updated_at", direction="DESCENDING")
                 .limit(15)
                 .stream()
             )
@@ -235,10 +269,10 @@ def create_app() -> FastAPI:
             ]
 
         except Exception as err:
-            logger.error("Firestore monitor stats query error: %s", err)
-            raise HTTPException(status_code=500, detail=f"Firestore error: {str(err)}") from err
+            logger.error("Database monitor stats query error: %s", err)
+            raise HTTPException(status_code=500, detail=f"Database error: {str(err)}") from err
 
-        return {
+        stats_payload = {
             "summary": {
                 "total_target": 900,
                 "total_normalized": total_normalized,
@@ -259,6 +293,12 @@ def create_app() -> FastAPI:
             "journals": journals_data,
             "recent_articles": recent_articles,
         }
+        if cache is not None:
+            try:
+                cache.setex(cache_key, cache_ttl_seconds, json.dumps(stats_payload))
+            except Exception as cache_error:
+                logger.warning("Could not cache monitor stats: %s", cache_error)
+        return stats_payload
 
     return app
 

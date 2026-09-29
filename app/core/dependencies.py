@@ -16,7 +16,7 @@ from fastapi import Depends, Header
 from app.core.config import settings
 from app.core.exceptions import ForbiddenException, UnauthorizedException
 from app.core.security import decode_token
-from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.user_repo import user_repo
 
 logger = logging.getLogger(__name__)
@@ -130,7 +130,7 @@ def resolve_role_from_sso(profile: dict[str, Any]) -> str:
 
 def get_current_user(
     token: str = Depends(get_token_from_header),
-) -> FirestoreDocument:
+) -> DatabaseRecord:
     """
     Authenticate the user via SSO token, synchronize user record to the
     database, update their role based on group permissions, and return the User document.
@@ -169,9 +169,9 @@ def get_current_user(
         if full_name and user.full_name != full_name:
             update_payload["full_name"] = full_name
             updated = True
-        # Firestore is the source of truth for an existing account's system
+        # PostgreSQL is the source of truth for an existing account's system
         # role. SSO profiles that omit admin claims resolve to USER; do not let
-        # that default silently demote an administrator assigned in Firestore.
+        # that default silently demote an administrator assigned in PostgreSQL.
         if assigned_role == "ADMIN" and str(user.role).upper() != "ADMIN":
             update_payload["role"] = assigned_role
             updated = True
@@ -188,7 +188,7 @@ def get_current_user(
 
 def get_optional_current_user(
     token: str | None = Depends(get_optional_token_from_header),
-) -> FirestoreDocument | None:
+) -> DatabaseRecord | None:
     """
     Optional authentication: returns User if valid Bearer token provided, None otherwise.
     """
@@ -227,7 +227,7 @@ def get_optional_current_user(
                 update_payload["full_name"] = full_name
                 updated = True
             # Match the required-auth path: an SSO profile without an admin
-            # claim must not overwrite a role explicitly set in Firestore.
+            # claim must not overwrite a role explicitly set in PostgreSQL.
             if assigned_role == "ADMIN" and str(user.role).upper() != "ADMIN":
                 update_payload["role"] = assigned_role
                 updated = True
@@ -245,17 +245,17 @@ def get_optional_current_user(
         return None
 
 
-def get_current_user_id(current_user: FirestoreDocument = Depends(get_current_user)) -> str:
+def get_current_user_id(current_user: DatabaseRecord = Depends(get_current_user)) -> str:
     """Extract current user ID from the authenticated user model."""
     return str(current_user.id)
 
 
-def require_user(current_user: FirestoreDocument = Depends(get_current_user)) -> FirestoreDocument:
+def require_user(current_user: DatabaseRecord = Depends(get_current_user)) -> DatabaseRecord:
     """Ensure the user is authenticated and active."""
     return current_user
 
 
-def require_admin(current_user: FirestoreDocument = Depends(get_current_user)) -> FirestoreDocument:
+def require_admin(current_user: DatabaseRecord = Depends(get_current_user)) -> DatabaseRecord:
     """Ensure the user has ADMIN role."""
     if str(current_user.role).upper() != "ADMIN":
         raise ForbiddenException(

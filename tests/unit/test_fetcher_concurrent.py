@@ -1,7 +1,7 @@
 import uuid
 from unittest.mock import patch
 
-from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.job_article_repo import job_article_repo
 from app.modules.journals.models import ArticleStatus
 from app.pipeline.stages.fetcher import FetcherStage
@@ -10,10 +10,10 @@ from app.pipeline.stages.fetcher import FetcherStage
 def test_fetcher_run_concurrent_success():
     job_id = str(uuid.uuid4())
     journal_id = str(uuid.uuid4())
-    job = FirestoreDocument({"id": job_id, "journal_id": journal_id})
+    job = DatabaseRecord({"id": job_id, "journal_id": journal_id})
 
     articles = [
-        FirestoreDocument(
+        DatabaseRecord(
             {
                 "id": str(uuid.uuid4()),
                 "job_id": job_id,
@@ -51,10 +51,10 @@ def test_fetcher_run_concurrent_success():
 def test_fetcher_run_partial_failure():
     job_id = str(uuid.uuid4())
     journal_id = str(uuid.uuid4())
-    job = FirestoreDocument({"id": job_id, "journal_id": journal_id})
+    job = DatabaseRecord({"id": job_id, "journal_id": journal_id})
 
     articles = [
-        FirestoreDocument(
+        DatabaseRecord(
             {
                 "id": str(uuid.uuid4()),
                 "job_id": job_id,
@@ -64,7 +64,7 @@ def test_fetcher_run_partial_failure():
                 "status": ArticleStatus.HARVESTED,
             }
         ),
-        FirestoreDocument(
+        DatabaseRecord(
             {
                 "id": str(uuid.uuid4()),
                 "job_id": job_id,

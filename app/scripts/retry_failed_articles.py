@@ -23,7 +23,7 @@ from app.pipeline.storage import storage_service
 def run_recovery():
     print("=" * 80)
     print("  JSM ARTICLES RETRY & RECOVERY RUNNER")
-    print("  Bypassing Bot Interstitials & Europe PMC Rate Limits (Firestore)")
+    print("  Bypassing Bot Interstitials & Europe PMC Rate Limits (PostgreSQL)")
     print("=" * 80)
 
     # Find all articles currently in FAILED status

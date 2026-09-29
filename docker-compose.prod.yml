@@ -1,4 +1,22 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: jsm_postgres_prod
+    restart: always
+    environment:
+      POSTGRES_DB: jsm
+      POSTGRES_USER: jsm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the server .env}
+    volumes:
+      - postgres_data_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jsm -d jsm"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - jsm_global_network
+
   redis:
     image: redis:7-alpine
     container_name: jsm_redis_prod
@@ -38,6 +56,7 @@ services:
       - .env
     environment:
       REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: postgresql+psycopg://jsm:${POSTGRES_PASSWORD}@postgres:5432/jsm
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
@@ -48,18 +67,35 @@ services:
     ports:
       - "${API_PORT:-8000}:8000"
     depends_on:
+      db-init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       pdf-parser:
         condition: service_healthy
     volumes:
       - storage_prod:/app/storage
-      - ./firebase-credentials.json:/app/firebase-credentials.json:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
       - jsm_global_network
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
+
+  db-init:
+    image: ${IMAGE_BACKEND:-ghcr.io/researchpulse/jsm-be/backend:latest}
+    build: .
+    container_name: jsm_db_init_prod
+    restart: "no"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://jsm:${POSTGRES_PASSWORD}@postgres:5432/jsm
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - jsm_global_network
+    command: python -m app.db.init
 
   worker:
     image: ${IMAGE_BACKEND:-ghcr.io/researchpulse/jsm-be/backend:latest}
@@ -70,6 +106,7 @@ services:
       - .env
     environment:
       REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: postgresql+psycopg://jsm:${POSTGRES_PASSWORD}@postgres:5432/jsm
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
@@ -78,13 +115,14 @@ services:
       PDF_PARSER_URL: ${DOCKER_PDF_PARSER_URL:-http://pdf-parser:8000}
       AUTO_CLEANUP_RAW_FILES: ${AUTO_CLEANUP_RAW_FILES:-true}
     depends_on:
+      db-init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       pdf-parser:
         condition: service_healthy
     volumes:
       - storage_prod:/app/storage
-      - ./firebase-credentials.json:/app/firebase-credentials.json:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -107,6 +145,7 @@ services:
 
 volumes:
   redis_data_prod:
+  postgres_data_prod:
   storage_prod:
 
 # Shared network for cross-service communication (e.g. jsm_fe, sso_auth)

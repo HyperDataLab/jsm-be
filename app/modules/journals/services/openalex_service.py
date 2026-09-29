@@ -43,7 +43,7 @@ class OpenAlexService:
         meta = data.get("meta", {})
         total_count = meta.get("count", 0)
 
-        # Query local database (In-memory filtering for Firestore)
+        # Query local PostgreSQL data.
         all_local, _ = journal_repo.list_journals(per_page=1000)
         local_by_openalex = {j.openalex_id: j for j in all_local if j.openalex_id}
         local_by_issn = {j.issn_l: j for j in all_local if j.issn_l}

@@ -3,10 +3,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import StreamingResponse
+from app.db.postgres import FieldFilter
 
 from app.common.responses.response import SuccessResponse
 from app.core.dependencies import get_current_user, get_optional_current_user
-from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.journal_config_repo import journal_config_repo
 from app.db.repositories.journal_repo import journal_repo
 from app.modules.student.schemas import (
@@ -26,9 +27,9 @@ def get_available_journals():
     Get list of journals that have been configured.
     Used by the student manuscript checker to populate the target journal dropdown.
     """
-    all_configs = [
-        c for c in journal_config_repo.collection.stream() if c.to_dict().get("is_active")
-    ]
+    all_configs = list(
+        journal_config_repo.collection.where(filter=FieldFilter("is_active", "==", True)).stream()
+    )
 
     result = []
     seen_ids = set()
@@ -61,7 +62,7 @@ async def check_student_manuscript(
     file: UploadFile = File(...),
     target_journal_id: str = Form(...),
     include_exemplars: str = Form(default="true"),
-    current_user: FirestoreDocument | None = Depends(get_optional_current_user),
+    current_user: DatabaseRecord | None = Depends(get_optional_current_user),
 ):
     """
     Check student manuscript against target journal style profile.
@@ -86,7 +87,7 @@ async def check_student_manuscript_stream(
     file: UploadFile = File(...),
     target_journal_id: str = Form(...),
     include_exemplars: str = Form(default="true"),
-    current_user: FirestoreDocument | None = Depends(get_optional_current_user),
+    current_user: DatabaseRecord | None = Depends(get_optional_current_user),
 ):
     """
     Check student manuscript and yield Server-Sent Events (SSE) for pipeline progress.
@@ -123,7 +124,7 @@ async def check_student_manuscript_stream(
 async def recommend_journals_for_manuscript(
     file: UploadFile | None = File(None),
     evaluation_id: str | None = Form(None),
-    current_user: FirestoreDocument | None = Depends(get_optional_current_user),
+    current_user: DatabaseRecord | None = Depends(get_optional_current_user),
 ):
     """
     Recommend target journals based on a manuscript's style profile.
@@ -152,7 +153,7 @@ def list_evaluations_history(
     journal: str | None = Query(None, description="Filter by journal name"),
     compatibility: str | None = Query(None, description="Filter by compatibility level"),
     search: str | None = Query(None, description="Search in file name or journal name"),
-    current_user: FirestoreDocument = Depends(get_current_user),
+    current_user: DatabaseRecord = Depends(get_current_user),
 ):
     """
     List manuscript evaluation history for the current authenticated user.
@@ -171,7 +172,7 @@ def list_evaluations_history(
 
 @router.get("/evaluations/stats", response_model=SuccessResponse[dict[str, Any]])
 def get_evaluations_stats(
-    current_user: FirestoreDocument = Depends(get_current_user),
+    current_user: DatabaseRecord = Depends(get_current_user),
 ):
     """
     Get aggregated statistics for the current user's evaluations.
@@ -183,7 +184,7 @@ def get_evaluations_stats(
 @router.get("/evaluations/{evaluation_id}", response_model=SuccessResponse[EvaluationDetailSchema])
 def get_evaluation_detail(
     evaluation_id: str,
-    current_user: FirestoreDocument = Depends(get_current_user),
+    current_user: DatabaseRecord = Depends(get_current_user),
 ):
     """
     Retrieve full details of a specific evaluation snapshot.
@@ -198,7 +199,7 @@ def get_evaluation_detail(
 @router.delete("/evaluations/{evaluation_id}", response_model=SuccessResponse[None])
 def delete_evaluation(
     evaluation_id: str,
-    current_user: FirestoreDocument = Depends(get_current_user),
+    current_user: DatabaseRecord = Depends(get_current_user),
 ):
     """
     Delete a specific evaluation from history.

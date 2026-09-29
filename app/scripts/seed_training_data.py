@@ -1,5 +1,5 @@
 """
-Automated Training Dataset Seeder for Member 3 (NLP / Style Miner) - Firestore Edition
+Automated Training Dataset Seeder for Member 3 (NLP / Style Miner) - PostgreSQL Edition
 
 Seeds ~900 pure Open Access research articles across 5 gold OA journals:
 1. PLOS ONE (Multidisciplinary Science & Engineering)
@@ -89,7 +89,7 @@ def ensure_journal_and_config(
     year_from: int,
     year_to: int,
 ):
-    """Ensures journal and journal_configuration exist in Firestore, updating targets if needed."""
+    """Ensures journal and journal_configuration exist in PostgreSQL, updating targets if needed."""
     journal = journal_repo.get_by_openalex_id(meta["openalex_id"]) or (
         journal_repo.get_by_issn(meta["issn_l"]) if meta.get("issn_l") else None
     )
@@ -171,7 +171,7 @@ def run_seeding(
     skip_if_completed: bool = False,
 ):
     print("=" * 80)
-    print("  JSM RESEARCH DATASET SEEDER — 900 PURE OPEN ACCESS ARTICLES (Firestore)")
+    print("  JSM RESEARCH DATASET SEEDER — 900 PURE OPEN ACCESS ARTICLES (PostgreSQL)")
     print(f"  Timestamp: {datetime.now(UTC).isoformat()}")
     print(f"  Target per journal: {target_per_journal} articles")
     print(f"  Year range: {year_from} - {year_to}")
@@ -212,7 +212,7 @@ def run_seeding(
         normalized_count = job_article_repo.count_by_journal_and_status(
             str(journal.id), ArticleStatus.NORMALIZED
         )
-        print(f"  [*] Current Normalized Articles in Firestore: {normalized_count}")
+        print(f"  [*] Current Normalized Articles in PostgreSQL: {normalized_count}")
 
         if skip_if_completed and normalized_count >= target_per_journal:
             print(
@@ -230,7 +230,7 @@ def run_seeding(
             continue
 
         if dry_run:
-            print(f"  [DryRun] Would harvest {target_per_journal} articles into Firestore.")
+            print(f"  [DryRun] Would harvest {target_per_journal} articles into PostgreSQL.")
             summary_results.append(
                 {
                     "title": journal.title,

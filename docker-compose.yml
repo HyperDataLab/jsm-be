@@ -1,4 +1,22 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: jsm_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: jsm
+      POSTGRES_USER: jsm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jsm_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jsm -d jsm"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   redis:
     image: redis:7-alpine
     container_name: jsm_redis
@@ -26,6 +44,7 @@ services:
       - .env
     environment:
       REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: postgresql+psycopg://jsm:${POSTGRES_PASSWORD:-jsm_dev_password}@postgres:5432/jsm
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
@@ -37,11 +56,30 @@ services:
     ports:
       - "${API_PORT:-8000}:8000"
     depends_on:
-      - redis
-      - pdf-parser
+      db-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      pdf-parser:
+        condition: service_started
     volumes:
       - .:/app
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app
+
+  db-init:
+    build: .
+    container_name: jsm_db_init
+    restart: "no"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://jsm:${POSTGRES_PASSWORD:-jsm_dev_password}@postgres:5432/jsm
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: python -m app.db.init
 
   worker:
     build: .
@@ -51,6 +89,7 @@ services:
       - .env
     environment:
       REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: postgresql+psycopg://jsm:${POSTGRES_PASSWORD:-jsm_dev_password}@postgres:5432/jsm
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
@@ -59,11 +98,16 @@ services:
       PDF_PARSER_URL: ${DOCKER_PDF_PARSER_URL:-http://pdf-parser:8000}
       AUTO_CLEANUP_RAW_FILES: ${AUTO_CLEANUP_RAW_FILES:-false}
     depends_on:
-      - redis
-      - pdf-parser
+      db-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      pdf-parser:
+        condition: service_started
     volumes:
       - .:/app
     command: python -m app.pipeline.worker
 
 volumes:
   redis_data:
+  postgres_data:

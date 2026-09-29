@@ -5,13 +5,13 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
-from app.core.firebase import get_firestore_client
+from app.db.postgres import get_postgres_client
 
 logger = logging.getLogger("app.db.repositories")
 
 
-class FirestoreDocument:
-    """Wrapper around Firestore dictionary enabling both attribute and dictionary access."""
+class DatabaseRecord:
+    """Mapping-style view of a record read from PostgreSQL."""
 
     def __init__(self, data: dict[str, Any], doc_id: str | None = None):
         super().__setattr__("_data", dict(data))
@@ -53,7 +53,7 @@ class FirestoreDocument:
 
 
 class BaseRepository:
-    """Base Firestore repository providing standard CRUD operations."""
+    """Base repository backed by the PostgreSQL data store."""
 
     collection_name: str
 
@@ -62,24 +62,24 @@ class BaseRepository:
 
     @property
     def db(self):
-        return get_firestore_client()
+        return get_postgres_client()
 
     @property
     def collection(self):
         return self.db.collection(self.collection_name)
 
-    def get_by_id(self, doc_id: str) -> FirestoreDocument | None:
+    def get_by_id(self, doc_id: str) -> DatabaseRecord | None:
         doc = self.collection.document(str(doc_id)).get()
         if not doc.exists:
             return None
-        return FirestoreDocument(doc.to_dict(), doc_id=doc.id)
+        return DatabaseRecord(doc.to_dict(), doc_id=doc.id)
 
-    def get(self, doc_id: str) -> FirestoreDocument | None:
+    def get(self, doc_id: str) -> DatabaseRecord | None:
         return self.get_by_id(doc_id)
 
     def create(
         self, data_or_id: str | dict[str, Any], data: dict[str, Any] | None = None
-    ) -> FirestoreDocument:
+    ) -> DatabaseRecord:
         import uuid
 
         if isinstance(data_or_id, dict):
@@ -94,12 +94,12 @@ class BaseRepository:
         payload.setdefault("created_at", now_iso)
         payload.setdefault("updated_at", now_iso)
         self.collection.document(doc_id).set(payload)
-        return FirestoreDocument(payload, doc_id=doc_id)
+        return DatabaseRecord(payload, doc_id=doc_id)
 
-    def create_with_id(self, doc_id: str, data: dict[str, Any]) -> FirestoreDocument:
+    def create_with_id(self, doc_id: str, data: dict[str, Any]) -> DatabaseRecord:
         return self.create(doc_id, data)
 
-    def update(self, doc_id: str, data: dict[str, Any]) -> FirestoreDocument | None:
+    def update(self, doc_id: str, data: dict[str, Any]) -> DatabaseRecord | None:
         payload = dict(data)
         payload["updated_at"] = datetime.now(UTC).isoformat()
         doc_ref = self.collection.document(str(doc_id))

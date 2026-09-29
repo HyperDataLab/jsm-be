@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from app.common.exceptions.http_exceptions import NotFoundException
 from app.core.config import settings
-from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.job_article_repo import job_article_repo
 from app.db.repositories.job_repo import job_repo
 from app.db.repositories.journal_config_repo import journal_config_repo
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 class JobService:
     @staticmethod
-    def trigger_analysis(config_id: str | uuid.UUID) -> FirestoreDocument:
+    def trigger_analysis(config_id: str | uuid.UUID) -> DatabaseRecord:
         config = journal_config_repo.get_by_id(str(config_id))
         if not config:
             raise NotFoundException(f"Configuration with ID {config_id} not found")
@@ -48,7 +48,7 @@ class JobService:
     @staticmethod
     def list_jobs(
         journal_id: str | uuid.UUID | None = None, status: str | None = None
-    ) -> list[FirestoreDocument]:
+    ) -> list[DatabaseRecord]:
         jobs, _ = job_repo.list_jobs(
             journal_id=str(journal_id) if journal_id else None, per_page=1000
         )
@@ -64,7 +64,7 @@ class JobService:
         return jobs
 
     @staticmethod
-    def get_job(job_id: str | uuid.UUID) -> FirestoreDocument:
+    def get_job(job_id: str | uuid.UUID) -> DatabaseRecord:
         job = job_repo.get_by_id(str(job_id))
         if not job:
             raise NotFoundException(f"Analysis job with ID {job_id} not found")
@@ -94,7 +94,7 @@ class JobService:
     @staticmethod
     def list_job_articles(
         job_id: str | uuid.UUID, page: int = 1, per_page: int = 50, status: str | None = None
-    ) -> list[FirestoreDocument]:
+    ) -> list[DatabaseRecord]:
         articles = job_article_repo.list_by_job(str(job_id), status=status)
         articles.sort(key=lambda x: str(x.get("created_at", "")))
         start = (page - 1) * per_page
@@ -140,7 +140,7 @@ class JobService:
         return len(failed_articles)
 
     @staticmethod
-    def cancel_job(job_id: str | uuid.UUID) -> FirestoreDocument:
+    def cancel_job(job_id: str | uuid.UUID) -> DatabaseRecord:
         job = job_repo.get_by_id(str(job_id))
         if not job:
             raise NotFoundException(f"Analysis job with ID {job_id} not found")

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.common.responses.response import SuccessResponse
 from app.core.dependencies import get_current_user, require_admin
-from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.user_repo import user_repo
 from app.modules.users.schemas import UserCreate, UserResponse, UserUpdate
 
@@ -52,7 +52,7 @@ def _ensure_initial_users() -> None:
     summary="Get current logged in user information and role",
 )
 def get_me(
-    current_user: FirestoreDocument = Depends(get_current_user),
+    current_user: DatabaseRecord = Depends(get_current_user),
 ):
     """
     Returns the currently authenticated user's profile and role.
@@ -68,7 +68,7 @@ def get_me(
 )
 def list_users(
     role: Annotated[str | None, Query(description="Filter by role")] = None,
-    current_user: FirestoreDocument = Depends(require_admin),
+    current_user: DatabaseRecord = Depends(require_admin),
 ):
     _ensure_initial_users()
     users = user_repo.list_all()
@@ -88,7 +88,7 @@ def list_users(
 )
 def create_user(
     req: UserCreate,
-    current_user: FirestoreDocument = Depends(require_admin),
+    current_user: DatabaseRecord = Depends(require_admin),
 ):
     existing = user_repo.get_by_email(req.email.lower())
     if existing:
@@ -113,7 +113,7 @@ def create_user(
 def update_user(
     user_id: uuid.UUID,
     req: UserUpdate,
-    current_user: FirestoreDocument = Depends(require_admin),
+    current_user: DatabaseRecord = Depends(require_admin),
 ):
     user = user_repo.get_by_id(str(user_id))
     if not user:
@@ -170,7 +170,7 @@ def update_user(
 )
 def delete_user(
     user_id: uuid.UUID,
-    current_user: FirestoreDocument = Depends(require_admin),
+    current_user: DatabaseRecord = Depends(require_admin),
 ):
     user = user_repo.get_by_id(str(user_id))
     if not user:

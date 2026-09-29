@@ -13,11 +13,12 @@ from typing import Any
 import numpy as np
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
-from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.evaluation_repo import evaluation_repo
 from app.db.repositories.job_article_repo import job_article_repo
 from app.db.repositories.journal_config_repo import journal_config_repo
 from app.db.repositories.journal_repo import journal_repo
+from app.db.postgres import FieldFilter
 from app.modules.nlp.schemas.normalized_article import (
     NormalizedArticle,
     Section,
@@ -1065,8 +1066,8 @@ class StudentManuscriptService:
         result: ManuscriptCheckResultResponse | dict,
         status: str = "COMPLETED",
         error_message: str | None = None,
-    ) -> FirestoreDocument:
-        """Persists a full snapshot of manuscript evaluation into Firestore."""
+    ) -> DatabaseRecord:
+        """Persists a full snapshot of manuscript evaluation into PostgreSQL."""
         result_dict = result.model_dump() if hasattr(result, "model_dump") else dict(result)
 
         overall_score = float(result_dict.get("suitability_score", 0.0))
@@ -1227,7 +1228,7 @@ class StudentManuscriptService:
         cls,
         evaluation_id: str,
         user_id: str,
-    ) -> FirestoreDocument:
+    ) -> DatabaseRecord:
         """Retrieves a single evaluation record with full snapshot, verifying ownership."""
         evaluation = evaluation_repo.get_by_id(str(evaluation_id))
         if not evaluation:
@@ -1371,10 +1372,12 @@ class StudentManuscriptService:
                     has_research_gap = True
                     break
 
-        # 2. Retrieve eligible configured journals from Firestore
-        all_configs = [
-            c for c in journal_config_repo.collection.stream() if c.to_dict().get("is_active")
-        ]
+        # 2. Retrieve eligible configured journals from PostgreSQL
+        all_configs = list(
+            journal_config_repo.collection.where(
+                filter=FieldFilter("is_active", "==", True)
+            ).stream()
+        )
         eligible_journals = []
         for c in all_configs:
             c_dict = c.to_dict()
@@ -1396,8 +1399,11 @@ class StudentManuscriptService:
 
         for j, cfg in eligible_journals:
             # Query empirical articles normalized for this journal
-            all_j_articles = job_article_repo.list_by_journal(str(j.id))
-            sample_articles = [a for a in all_j_articles if a.get("normalized_data")][:15]
+            sample_articles = [
+                article
+                for article in job_article_repo.list_normalized_by_journal(str(j.id), limit=15)
+                if article.get("normalized_data")
+            ]
 
             all_lengths_j = []
             hedge_cnt = 0

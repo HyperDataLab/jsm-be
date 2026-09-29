@@ -560,7 +560,7 @@
             <span class="version-tag">NLP Model Training</span>
           </h1>
           <div class="subtitle">
-            Theo dõi tự động 900 bài báo thuần Open Access (5 Tạp chí) • Cloudinary Raw Storage • PyMuPDF4LLM & Firestore
+            Theo dõi tự động 900 bài báo thuần Open Access (5 Tạp chí) • Cloudinary Raw Storage • PyMuPDF4LLM & PostgreSQL
           </div>
         </div>
       </div>
@@ -589,7 +589,7 @@
       </div>
 
       <div class="stat-card emerald">
-        <div class="stat-label">Đã Chuẩn Hóa (Firestore)</div>
+        <div class="stat-label">Đã Chuẩn Hóa (PostgreSQL)</div>
         <div class="stat-value" id="valNormalized">
           0 <span class="stat-sub" id="valNormalizedPct">(0%)</span>
         </div>
@@ -671,7 +671,11 @@
     // Config API host
     const API_BASE = window.location.origin.includes('http') ? window.location.origin : 'http://localhost:8000';
 
+    let statsRequestInFlight = false;
+
     async function fetchStats() {
+      if (document.hidden || statsRequestInFlight) return;
+      statsRequestInFlight = true;
       try {
         const res = await fetch(`${API_BASE}/api/v1/monitor/stats`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -679,7 +683,9 @@
         renderDashboard(data);
       } catch (err) {
         console.warn('Cannot fetch /api/v1/monitor/stats, trying fallback...', err);
-        fetchFallback();
+        await fetchFallback();
+      } finally {
+        statsRequestInFlight = false;
       }
     }
 
@@ -833,9 +839,12 @@
         .replace(/'/g, '&#039;');
     }
 
-    // Auto-refresh loop every 3 seconds
+    // Refresh slowly; backend caches PostgreSQL-backed stats for five minutes.
     fetchStats();
-    setInterval(fetchStats, 3000);
+    setInterval(fetchStats, 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) fetchStats();
+    });
   </script>
 </body>
 </html>

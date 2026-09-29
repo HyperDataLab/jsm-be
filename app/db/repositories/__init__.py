@@ -1,4 +1,4 @@
-"""Firestore DAO Repositories for JSM Backend."""
+"""Data repositories for the JSM PostgreSQL backend."""
 
 from app.db.repositories.evaluation_repo import evaluation_repo
 from app.db.repositories.job_article_repo import job_article_repo

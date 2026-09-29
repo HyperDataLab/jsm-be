@@ -3,20 +3,19 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from google.cloud.firestore_v1.base_query import FieldFilter
-
-from app.db.repositories.base import BaseRepository, FirestoreDocument
+from app.db.repositories.base import BaseRepository, DatabaseRecord
+from app.db.postgres import FieldFilter
 
 
 class JobArticleRepository(BaseRepository):
     def __init__(self):
         super().__init__("job_articles")
 
-    def list_by_job(self, job_id: str, status: str | None = None) -> list[FirestoreDocument]:
+    def list_by_job(self, job_id: str, status: str | None = None) -> list[DatabaseRecord]:
         query = self.collection.where(filter=FieldFilter("job_id", "==", str(job_id)))
         if status:
             query = query.where(filter=FieldFilter("status", "==", str(status)))
-        return [FirestoreDocument(d.to_dict(), doc_id=d.id) for d in query.stream()]
+        return [DatabaseRecord(d.to_dict(), doc_id=d.id) for d in query.stream()]
 
     def count_by_job_and_status(self, job_id: str, status: str) -> int:
         query = (
@@ -28,11 +27,21 @@ class JobArticleRepository(BaseRepository):
 
     def list_by_journal(
         self, journal_id: str, status: str | None = None
-    ) -> list[FirestoreDocument]:
+    ) -> list[DatabaseRecord]:
         query = self.collection.where(filter=FieldFilter("journal_id", "==", str(journal_id)))
         if status:
             query = query.where(filter=FieldFilter("status", "==", str(status)))
-        return [FirestoreDocument(d.to_dict(), doc_id=d.id) for d in query.stream()]
+        return [DatabaseRecord(d.to_dict(), doc_id=d.id) for d in query.stream()]
+
+    def list_normalized_by_journal(
+        self, journal_id: str, limit: int = 15
+    ) -> list[DatabaseRecord]:
+        query = (
+            self.collection.where(filter=FieldFilter("journal_id", "==", str(journal_id)))
+            .where(filter=FieldFilter("status", "==", "NORMALIZED"))
+            .limit(limit)
+        )
+        return [DatabaseRecord(d.to_dict(), doc_id=d.id) for d in query.stream()]
 
     def count_by_journal_and_status(self, journal_id: str, status: str) -> int:
         query = (

@@ -1,7 +1,7 @@
 import uuid
 from unittest.mock import patch
 
-from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.job_repo import job_repo
 from app.db.repositories.journal_config_repo import journal_config_repo
 from app.db.repositories.journal_repo import journal_repo
@@ -34,7 +34,7 @@ def test_runner_replenishment_on_failure():
 
     # Batch 1 returns 2 articles, Batch 2 returns 3 articles
     b1 = [
-        FirestoreDocument(
+        DatabaseRecord(
             {
                 "id": str(uuid.uuid4()),
                 "job_id": job_id,
@@ -47,7 +47,7 @@ def test_runner_replenishment_on_failure():
         for i in range(2)
     ]
     b2 = [
-        FirestoreDocument(
+        DatabaseRecord(
             {
                 "id": str(uuid.uuid4()),
                 "job_id": job_id,
@@ -133,7 +133,7 @@ def test_runner_max_budget_limit():
 
     # Batches of failed articles
     failed_articles = [
-        FirestoreDocument(
+        DatabaseRecord(
             {
                 "id": str(uuid.uuid4()),
                 "job_id": job_id,
@@ -190,7 +190,7 @@ def test_runner_source_exhaustion():
 
     # Journal only has 2 articles, then exhausted
     small_articles = [
-        FirestoreDocument(
+        DatabaseRecord(
             {
                 "id": str(uuid.uuid4()),
                 "job_id": job_id,

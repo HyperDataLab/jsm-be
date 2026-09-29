@@ -8,7 +8,7 @@ from app.core.dependencies import (
     resolve_role_from_sso,
 )
 from app.core.exceptions import ForbiddenException
-from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.user_repo import user_repo
 
 
@@ -50,7 +50,7 @@ def test_get_current_user_creates_new_user_in_db():
         assert user.role == "USER"
         assert user.is_active is True
 
-        # Verify saved in Firestore
+        # Verify saved in PostgreSQL
         db_user = user_repo.get_by_email("new_scholar@lab.edu.vn")
         assert db_user is not None
         assert db_user.id == user.id
@@ -77,17 +77,17 @@ def test_get_current_user_updates_existing_user():
         assert user.role == "ADMIN"
 
 
-def test_get_current_user_preserves_firestore_admin_when_sso_has_no_admin_claim():
+def test_get_current_user_preserves_postgres_admin_when_sso_has_no_admin_claim():
     admin = user_repo.create_user(
-        email="firestore_admin@example.com",
-        full_name="Firestore Admin",
+        email="postgres_admin@example.com",
+        full_name="PostgreSQL Admin",
         role="ADMIN",
         is_active=True,
     )
     ordinary_sso_profile = {
-        "sub": "sso-firestore-admin",
-        "email": "firestore_admin@example.com",
-        "name": "Firestore Admin",
+        "sub": "sso-postgres-admin",
+        "email": "postgres_admin@example.com",
+        "name": "PostgreSQL Admin",
         "groups": ["member"],
     }
 
@@ -97,18 +97,18 @@ def test_get_current_user_preserves_firestore_admin_when_sso_has_no_admin_claim(
     ):
         current_user = get_current_user(token="mock-token-xyz")
 
-    stored_user = user_repo.get_by_email("firestore_admin@example.com")
+    stored_user = user_repo.get_by_email("postgres_admin@example.com")
     assert current_user.id == admin.id
     assert current_user.role == "ADMIN"
     assert stored_user.role == "ADMIN"
 
 
 def test_require_admin_guard():
-    admin_user = FirestoreDocument(
+    admin_user = DatabaseRecord(
         {"email": "adm@test.com", "full_name": "Adm", "role": "ADMIN", "is_active": True},
         doc_id="1",
     )
-    normal_user = FirestoreDocument(
+    normal_user = DatabaseRecord(
         {"email": "usr@test.com", "full_name": "Usr", "role": "USER", "is_active": True}, doc_id="2"
     )
 

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.core.config import settings
-from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.job_article_repo import job_article_repo
 from app.db.repositories.job_repo import job_repo
 from app.db.repositories.journal_config_repo import journal_config_repo
@@ -25,7 +25,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         journal = journal_repo.get(str(job.journal_id))
         config = journal_config_repo.get(str(job.configuration_id))
 
-        def refresh_job() -> FirestoreDocument:
+        def refresh_job() -> DatabaseRecord:
             j = job_repo.get(job_id_str)
             if not j:
                 raise ValueError(f"Job {job_id_str} not found in DB")

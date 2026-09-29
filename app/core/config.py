@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6380/0"
     REDIS_PORT: int = 6380
 
+    # ── PostgreSQL application data ──────────────────────────────
+    DATABASE_URL: str = "postgresql+psycopg://jsm:jsm_dev_password@localhost:5433/jsm"
+    DATABASE_POOL_SIZE: int = 2
+    DATABASE_MAX_OVERFLOW: int = 1
+
     # ── 8. Canonical Object Storage (Cloudinary) ──────────────────
     CLOUDINARY_CLOUD_NAME: str | None = None
     CLOUDINARY_API_KEY: str | None = None
@@ -85,11 +90,6 @@ class Settings(BaseSettings):
 
     # ── 12. Docker Internal Network URLs ──────────────────────────
     DOCKER_REDIS_URL: str = "redis://redis:6379/0"
-
-    # ── 13. Firebase Firestore Database ───────────────────────────
-    FIREBASE_PROJECT_ID: str = "food-tour-b997a"
-    FIREBASE_CREDENTIALS_PATH: str = "firebase-credentials.json"
-    FIREBASE_CREDENTIALS_JSON: str | None = None
 
     @property
     def is_development(self) -> bool:

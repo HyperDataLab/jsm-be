@@ -99,6 +99,7 @@ jobs:
           port: ${{ secrets.SSH_PORT || 22 }}
           envs: IMAGE_BACKEND,IMAGE_PDF_PARSER,GITHUB_TOKEN,GITHUB_ACTOR,GITHUB_REPOSITORY
           script: |
+            set -eu
             TARGET_DIR="${{ secrets.SERVER_PROJECT_PATH }}"
             if [ -z "$TARGET_DIR" ]; then
               TARGET_DIR="/root/jsm"
@@ -118,7 +119,7 @@ jobs:
             fi
 
             git fetch origin main
-            git checkout -B main origin/main
+            git checkout -f -B main origin/main
 
             echo "Logging in to GHCR on server..."
             echo "${GITHUB_TOKEN}" | docker login ${{ env.REGISTRY }} -u "${GITHUB_ACTOR}" --password-stdin
@@ -128,6 +129,9 @@ jobs:
 
             echo "Pulling latest Docker images from GHCR..."
             docker compose -f docker-compose.prod.yml pull
+
+            echo "Preparing PostgreSQL..."
+            docker compose -f docker-compose.prod.yml up -d postgres db-init
 
             echo "Restarting containers with Docker Compose..."
             docker compose -f docker-compose.prod.yml up -d --remove-orphans

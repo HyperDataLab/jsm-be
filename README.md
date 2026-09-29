@@ -94,21 +94,26 @@ Sao chép file `.env.example` thành `.env` và điều chỉnh các tham số c
 cp .env.example .env
 ```
 
-### 4. Database Migrations (Alembic)
+### 4. Initialize PostgreSQL
 
 ```bash
-# Tạo migration mới từ models
-alembic revision --autogenerate -m "initial_schema"
+# Start PostgreSQL and initialize the schema
+docker compose up -d postgres db-init
 
-# Áp dụng migration lên database
-alembic upgrade head
 ```
+
+On a production server, set `POSTGRES_PASSWORD` in the server `.env` before the
+first deploy. The CD workflow initializes PostgreSQL before starting the API.
+All application data is stored in PostgreSQL.
 
 ### 5. Chạy ứng dụng Development Server
 
 ```bash
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
+
+For a host-run development server, run `python -m app.db.init` first and set
+`DATABASE_URL` to the host-mapped PostgreSQL port.
 
 Truy cập:
 * **API Swagger UI**: [http://localhost:8000/docs](http://localhost:8000/docs)
@@ -119,21 +124,20 @@ Truy cập:
 
 ## 🐳 Khởi chạy bằng Docker Compose
 
-Chạy toàn bộ PostgreSQL + FastAPI + pgAdmin chỉ với 1 lệnh:
+Chạy PostgreSQL, Redis, FastAPI và worker:
 
 ```bash
 docker-compose up --build -d
 ```
 
 * **FastAPI Backend**: `http://localhost:8000/docs`
-* **pgAdmin 4**: `http://localhost:5050` (Email: `admin@jsm.dev`, Pass: `admin`)
-* **PostgreSQL**: `localhost:5432`
+* **PostgreSQL**: `localhost:5433` (cấu hình qua `POSTGRES_PORT`)
 
 ---
 
-## 🧪 Chạy Automated Tests
+## Automated Tests
 
-Dự án cấu hình test sử dụng SQLite In-memory, không cần kết nối tới PostgreSQL thật:
+Run the repository test suite with:
 
 ```bash
 pytest tests/ -v
