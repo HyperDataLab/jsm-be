@@ -183,7 +183,12 @@ def upsert_documents(collection: str, documents: list[tuple[str, dict[str, Any]]
         values.setdefault("updated_at", values["created_at"])
         rows.append({"id": str(doc_id), **_projection_values(model, values)})
     with get_session() as session, session.begin():
-        statement = pg_insert(model).values(rows)
+        insert_fn: Any = pg_insert
+        if session.get_bind().dialect.name == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            insert_fn = sqlite_insert
+        statement = insert_fn(model).values(rows)
         update_values = {
             column.name: getattr(statement.excluded, column.name)
             for column in model.__table__.columns
