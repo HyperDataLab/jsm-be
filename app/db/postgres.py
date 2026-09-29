@@ -8,9 +8,10 @@ from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Float, JSON, String, create_engine, func, select
+from sqlalchemy import JSON, Boolean, DateTime, Float, String, create_engine, func, select
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
-from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
 
 from app.core.config import settings
 
@@ -74,7 +75,7 @@ class ManuscriptEvaluationRecord(RecordMixin, Base):
     overall_score: Mapped[float | None] = mapped_column(Float)
 
 
-COLLECTION_MODELS: dict[str, type[RecordMixin]] = {
+COLLECTION_MODELS: dict[str, Any] = {
     "users": UserRecord,
     "journals": JournalRecord,
     "journal_configurations": JournalConfigurationRecord,
@@ -116,7 +117,7 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
-def _projection_values(model: type[RecordMixin], payload: dict[str, Any]) -> dict[str, Any]:
+def _projection_values(model: Any, payload: dict[str, Any]) -> dict[str, Any]:
     payload = _json_safe(payload)
     projected: dict[str, Any] = {"data": payload}
     for column in model.__table__.columns:

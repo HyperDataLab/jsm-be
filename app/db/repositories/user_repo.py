@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import uuid
 
-from app.db.repositories.base import BaseRepository, DatabaseRecord
 from app.db.postgres import FieldFilter
+from app.db.repositories.base import BaseRepository, DatabaseRecord
 
 
 class UserRepository(BaseRepository):

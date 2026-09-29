@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from app.db.repositories.base import BaseRepository, DatabaseRecord
 from app.db.postgres import FieldFilter
+from app.db.repositories.base import BaseRepository, DatabaseRecord
 
 
 class EvaluationRepository(BaseRepository):

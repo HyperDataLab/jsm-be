@@ -3,10 +3,10 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import StreamingResponse
-from app.db.postgres import FieldFilter
 
 from app.common.responses.response import SuccessResponse
 from app.core.dependencies import get_current_user, get_optional_current_user
+from app.db.postgres import FieldFilter
 from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.journal_config_repo import journal_config_repo
 from app.db.repositories.journal_repo import journal_repo

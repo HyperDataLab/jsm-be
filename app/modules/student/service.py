@@ -13,12 +13,12 @@ from typing import Any
 import numpy as np
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
+from app.db.postgres import FieldFilter
 from app.db.repositories.base import DatabaseRecord
 from app.db.repositories.evaluation_repo import evaluation_repo
 from app.db.repositories.job_article_repo import job_article_repo
 from app.db.repositories.journal_config_repo import journal_config_repo
 from app.db.repositories.journal_repo import journal_repo
-from app.db.postgres import FieldFilter
 from app.modules.nlp.schemas.normalized_article import (
     NormalizedArticle,
     Section,
