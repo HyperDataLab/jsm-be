@@ -143,6 +143,7 @@ async def recommend_journals_for_manuscript(
     return SuccessResponse(data=result, message="Journal recommendations generated.")
 
 
+@router.get("/evaluations", response_model=SuccessResponse[EvaluationHistoryResponseSchema])
 @router.get("/evaluations/history", response_model=SuccessResponse[EvaluationHistoryResponseSchema])
 def list_evaluations_history(
     page: int = Query(1, ge=1),
