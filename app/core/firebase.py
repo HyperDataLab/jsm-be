@@ -29,7 +29,9 @@ def get_firestore_client() -> FirestoreClient:
             try:
                 cred_dict = json.loads(settings.FIREBASE_CREDENTIALS_JSON)
                 cred = credentials.Certificate(cred_dict)
-                logger.info("Initializing Firebase Admin SDK with credentials from FIREBASE_CREDENTIALS_JSON")
+                logger.info(
+                    "Initializing Firebase Admin SDK with credentials from FIREBASE_CREDENTIALS_JSON"
+                )
             except Exception as e:
                 logger.error("Failed to parse FIREBASE_CREDENTIALS_JSON: %s", e)
 
