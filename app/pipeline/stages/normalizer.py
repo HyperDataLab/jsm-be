@@ -1,10 +1,12 @@
 import re
+from collections.abc import Callable
 
 import nltk
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
+from app.pipeline.lease import assert_lease
 
 try:
     nltk.data.find("tokenizers/punkt")
@@ -57,6 +59,7 @@ class NormalizerStage:
         db: Session,
         job: AnalysisJob,
         articles: list[JobArticle] | None = None,
+        lease_check: Callable[[], bool] | None = None,
     ) -> int:
         if articles is None:
             stmt = select(JobArticle).where(
@@ -120,5 +123,6 @@ class NormalizerStage:
                 article.status = ArticleStatus.FAILED
                 article.error_message = "Normalization resulted in empty sections"
 
+        assert_lease(lease_check)
         db.commit()
         return normalized_count

@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -11,6 +12,7 @@ from app.modules.journals.models import (
     ArticleStatus,
     JobArticle,
 )
+from app.pipeline.lease import assert_lease
 
 
 class HarvesterStage:
@@ -67,6 +69,7 @@ class HarvesterStage:
         seen_dois: set[str],
         start_page: int = 1,
         max_page_limit: int = 50,
+        lease_check: Callable[[], bool] | None = None,
     ) -> tuple[list[JobArticle], set[str], int, bool]:
         """Harvest up to `needed` unique research articles starting from `start_page`.
 
@@ -174,11 +177,17 @@ class HarvesterStage:
 
                 page += 1
 
+        assert_lease(lease_check)
         db.commit()
         return batch_articles, seen_dois, page, is_exhausted
 
     @classmethod
-    def run(cls, db: Session, job: AnalysisJob) -> int:
+    def run(
+        cls,
+        db: Session,
+        job: AnalysisJob,
+        lease_check: Callable[[], bool] | None = None,
+    ) -> int:
         target_count = job.configuration.target_articles if job.configuration else 300
         existing_dois = set(
             db.scalars(select(JobArticle.doi).where(JobArticle.job_id == job.id)).all()
@@ -190,5 +199,6 @@ class HarvesterStage:
             seen_dois=existing_dois,
             start_page=1,
             max_page_limit=10,
+            lease_check=lease_check,
         )
         return len(articles)

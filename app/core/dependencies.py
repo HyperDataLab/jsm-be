@@ -7,10 +7,10 @@ and role-based access control (RBAC) dependencies.
 """
 
 import logging
+import secrets
 from typing import Any
 
 import httpx
-import jwt
 from fastapi import Depends, Header
 from sqlalchemy.orm import Session
 
@@ -54,7 +54,8 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
     """
     Validate the SSO token with Central SSO userinfo endpoint.
     If the SSO server is reachable and recognizes the token, returns user profile.
-    Falls back to decoding token claims for development/mock/offline testing.
+    Development may use a locally signed token; unsigned JWT claims are never
+    accepted as an identity source.
     """
     # 1. Try Central SSO userinfo endpoint if configured
     if settings.SSO_ISSUER_URL:
@@ -70,22 +71,28 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
                     if isinstance(data, dict):
                         return data
         except Exception as e:
-            logger.debug(f"SSO endpoint call unreachable or error: {e}. Attempting fallback.")
+            logger.debug(
+                f"SSO endpoint call unreachable or error: {e}. Attempting signed fallback."
+            )
 
     # 2. Try decoding token as JWT with local SECRET_KEY
     payload = decode_token(token)
     if payload:
         return payload
 
-    # 3. Fallback for testing/mock environments (decode unverified JWT claims)
-    try:
-        unverified = jwt.decode(token, options={"verify_signature": False})
-        if "email" in unverified or "sub" in unverified:
-            return unverified
-    except Exception:
-        pass
-
     raise UnauthorizedException(detail="Không thể xác thực token người dùng.")
+
+
+def require_runtime_token(
+    runtime_token: str | None = Header(default=None, alias="X-JSM-Runtime-Token"),
+) -> None:
+    """Authenticate the local supervisor session without mixing it with SSO."""
+    profile = getattr(settings, "RUNTIME_PROFILE", "server")
+    if getattr(profile, "value", profile) != "desktop":
+        return
+    expected = settings.LOCAL_RUNTIME_TOKEN
+    if not expected or not runtime_token or not secrets.compare_digest(runtime_token, expected):
+        raise UnauthorizedException(detail="Thiếu hoặc sai desktop runtime token.")
 
 
 def resolve_role_from_sso(profile: dict[str, Any]) -> str:

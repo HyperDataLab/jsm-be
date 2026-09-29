@@ -7,10 +7,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.api.router import api_v1_router
 from app.core.config import settings
+from app.core.dependencies import require_runtime_token
 from app.core.exceptions import register_exception_handlers
 
 logger = logging.getLogger(__name__)
@@ -18,14 +19,28 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.runtime_ready = False
+    app.state.runtime_error = None
     try:
         from app.core.database import Base, get_engine
         from app.modules.student import models as _student_models  # noqa: F401
         from app.modules.users import models as _user_models  # noqa: F401
+        from app.pipeline import queue_models as _queue_models  # noqa: F401
 
-        Base.metadata.create_all(bind=get_engine())
+        profile = getattr(settings, "RUNTIME_PROFILE", "server")
+        profile = getattr(profile, "value", profile)
+        if str(profile).lower() == "desktop":
+            from app.core.migrations import upgrade_database
+
+            upgrade_database()
+        else:
+            # Keep the existing server development behavior until its migration
+            # rollout is complete. Desktop always uses Alembic upgrade head.
+            Base.metadata.create_all(bind=get_engine())
+        app.state.runtime_ready = True
     except Exception as e:
-        logger.warning(f"Database table check warning: {e}")
+        app.state.runtime_error = str(e)
+        logger.exception("Runtime initialization failed; readiness remains false")
     yield
 
 
@@ -52,19 +67,48 @@ def create_app() -> FastAPI:
     # ── Exception Handlers ────────────────────────────────────────
     register_exception_handlers(app)
 
+    @app.middleware("http")
+    async def desktop_runtime_auth(request, call_next):
+        profile = getattr(settings, "RUNTIME_PROFILE", "server")
+        is_desktop = getattr(profile, "value", profile) == "desktop"
+        is_local_business_route = request.url.path.startswith(settings.API_V1_PREFIX)
+        if is_desktop and is_local_business_route:
+            try:
+                require_runtime_token(request.headers.get(settings.RUNTIME_TOKEN_HEADER))
+            except Exception as exc:
+                from fastapi.responses import JSONResponse
+
+                return JSONResponse(status_code=401, content={"detail": str(exc)})
+        return await call_next(request)
+
     # ── API Routers ───────────────────────────────────────────────
     app.include_router(api_v1_router, prefix=settings.API_V1_PREFIX)
 
     # ── Health Check ──────────────────────────────────────────────
     @app.get("/health", tags=["Health"], summary="System Health Check")
     def health_check():
-        return {
+        payload = {
+            # Liveness remains 200 for existing server deployments. The
+            # supervisor uses /ready for the fail-closed readiness gate.
             "status": "ok",
             "system": "System Journal Miner",
             "organization": "Hyperdatalab",
             "environment": settings.ENVIRONMENT,
             "version": "1.0.0",
+            "ready": app.state.runtime_ready,
         }
+        if not app.state.runtime_ready:
+            payload["error"] = app.state.runtime_error
+        return payload
+
+    @app.get("/ready", tags=["Health"], summary="Runtime readiness probe")
+    def readiness_check():
+        if not app.state.runtime_ready:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "not_ready", "error": app.state.runtime_error},
+            )
+        return {"status": "ready", "profile": getattr(settings, "RUNTIME_PROFILE", "server")}
 
     # ── Live Monitoring Dashboard ────────────────────────────────
     @app.get(
@@ -99,33 +143,35 @@ def create_app() -> FastAPI:
             Journal,
             JournalConfiguration,
         )
-        from app.pipeline.storage import storage_service
 
         db_factory = get_session_factory()
         with db_factory() as db:
-            # GROBID status
-            grobid_alive = False
-            try:
-                r = httpx.get(f"{settings.GROBID_URL}/api/isalive", timeout=1.5)
-                grobid_alive = r.status_code == 200
-            except Exception:
-                pass
-
-            # MinIO stats
             minio_count = 0
             minio_size_mb = 0.0
-            try:
-                if storage_service.use_minio:
-                    prefix = f"{settings.minio_prefix}/"
-                    objs = list(
-                        storage_service.client.list_objects(
-                            storage_service.bucket, prefix=prefix, recursive=True
+            grobid_alive = None
+            profile = getattr(settings, "RUNTIME_PROFILE", "server")
+            profile = getattr(profile, "value", profile)
+            if str(profile).lower() != "desktop":
+                from app.pipeline.storage import storage_service
+
+                try:
+                    r = httpx.get(f"{settings.GROBID_URL}/api/isalive", timeout=1.5)
+                    grobid_alive = r.status_code == 200
+                except Exception:
+                    pass
+
+                try:
+                    if storage_service.use_minio:
+                        prefix = f"{settings.minio_prefix}/"
+                        objs = list(
+                            storage_service.client.list_objects(
+                                storage_service.bucket, prefix=prefix, recursive=True
+                            )
                         )
-                    )
-                    minio_count = len(objs)
-                    minio_size_mb = round(sum(o.size for o in objs) / (1024 * 1024), 2)
-            except Exception:
-                pass
+                        minio_count = len(objs)
+                        minio_size_mb = round(sum(o.size for o in objs) / (1024 * 1024), 2)
+                except Exception:
+                    pass
 
             total_normalized = (
                 db.scalar(
@@ -215,6 +261,7 @@ def create_app() -> FastAPI:
                     "minio_raw_files": minio_count,
                     "minio_size_mb": minio_size_mb,
                     "grobid_alive": grobid_alive,
+                    "runtime_profile": getattr(settings, "RUNTIME_PROFILE", "server"),
                     "auto_cleanup_disabled": not settings.AUTO_CLEANUP_RAW_FILES,
                 },
                 "journals": journals_data,

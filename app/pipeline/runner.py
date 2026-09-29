@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -6,13 +7,18 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.database import get_session_factory
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle, JobStatus
+from app.pipeline.lease import PipelineLeaseLostError, assert_lease
 from app.pipeline.stages.fetcher import FetcherStage
 from app.pipeline.stages.harvester import HarvesterStage
 from app.pipeline.stages.normalizer import NormalizerStage
 from app.pipeline.stages.parser import ParserStage
 
 
-def run_pipeline_for_job(job_id_str: str) -> dict:
+def _optional_lease_kwargs(lease_check: Callable[[], bool] | None) -> dict:
+    return {"lease_check": lease_check} if lease_check is not None else {}
+
+
+def run_pipeline_for_job(job_id_str: str, lease_check: Callable[[], bool] | None = None) -> dict:
     session_factory = get_session_factory()
     db = session_factory()
     job_id = uuid.UUID(job_id_str)
@@ -22,6 +28,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         if not job:
             return {"error": f"Job {job_id_str} not found"}
 
+        assert_lease(lease_check)
         print(f"[PipelineRunner] Starting job {job.id} for journal {job.journal.title}")
         job.status = JobStatus.RUNNING
         job.started_at = datetime.now(UTC)
@@ -31,12 +38,13 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
         # 1. HARVESTER: Harvest initial batch
         print("[PipelineRunner] Stage 1: Harvesting metadata...")
-        h_count = HarvesterStage.run(db, job)
+        h_count = HarvesterStage.run(db, job, **_optional_lease_kwargs(lease_check))
         db.refresh(job)
         if job.status == JobStatus.CANCELLED:
             print(f"[PipelineRunner] Job {job.id} was cancelled after Harvester stage.")
             return {"job_id": job_id_str, "status": "CANCELLED"}
         job.progress = 10.0
+        assert_lease(lease_check)
         db.commit()
         print(f"[PipelineRunner] Harvested initial {h_count} articles.")
 
@@ -79,6 +87,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
         while clean_count < target_count:
             db.refresh(job)
+            assert_lease(lease_check)
             if job.status == JobStatus.CANCELLED:
                 print(f"[PipelineRunner] Job {job.id} was cancelled.")
                 return {"job_id": job_id_str, "status": "CANCELLED"}
@@ -100,6 +109,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                     needed=harvest_needed,
                     seen_dois=seen_dois,
                     start_page=openalex_page,
+                    **_optional_lease_kwargs(lease_check),
                 )
                 batch.extend(new_articles)
                 total_harvested += len(new_articles)
@@ -119,8 +129,15 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
             # 2. FETCHER for this batch
             job.current_step = f"FETCHING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"
+            assert_lease(lease_check)
             db.commit()
-            f_count = FetcherStage.run(db, job, articles=batch, max_workers=concurrency)
+            f_count = FetcherStage.run(
+                db,
+                job,
+                articles=batch,
+                max_workers=concurrency,
+                **_optional_lease_kwargs(lease_check),
+            )
             total_fetched += f_count
 
             db.refresh(job)
@@ -132,8 +149,11 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
             # 3. PARSER for this batch
             job.current_step = f"PARSING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"
+            assert_lease(lease_check)
             db.commit()
-            p_count = ParserStage.run(db, job, articles=batch)
+            p_count = ParserStage.run(
+                db, job, articles=batch, **_optional_lease_kwargs(lease_check)
+            )
             total_parsed += p_count
 
             db.refresh(job)
@@ -143,8 +163,11 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
             # 4. NORMALIZER for this batch
             job.current_step = f"NORMALIZING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"
+            assert_lease(lease_check)
             db.commit()
-            n_count = NormalizerStage.run(db, job, articles=batch)
+            n_count = NormalizerStage.run(
+                db, job, articles=batch, **_optional_lease_kwargs(lease_check)
+            )
             total_normalized += n_count
             clean_count += n_count
 
@@ -165,6 +188,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             # Incremental progress: 10% to 95%
             chunk_progress = 10.0 + min(85.0, (float(clean_count) / float(target_count)) * 85.0)
             job.progress = round(chunk_progress, 1)
+            assert_lease(lease_check)
             db.commit()
             print(
                 f"[PipelineRunner] Batch {batch_num} committed. "
@@ -172,7 +196,9 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             )
 
         # 5. AUTO CLEANUP RAW FILES (Zero-Disk Footprint)
-        if settings.AUTO_CLEANUP_RAW_FILES:
+        profile = getattr(settings, "RUNTIME_PROFILE", "server")
+        profile = getattr(profile, "value", profile)
+        if str(profile).lower() != "desktop" and settings.AUTO_CLEANUP_RAW_FILES:
             from app.pipeline.storage import storage_service
 
             prefix = settings.MINIO_PREFIX
@@ -208,10 +234,14 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             job.error_message = f"{reason} nhưng không thu được bài hợp lệ nào (do tường lửa nhà xuất bản/bot challenge)."
             print(f"[PipelineRunner] Failed: {job.error_message}")
 
+        assert_lease(lease_check)
         db.commit()
 
         return {
             "job_id": job_id_str,
+            # Preserve the existing worker-facing return contract. Queue
+            # adapters inspect the persisted AnalysisJob status for terminal
+            # success/failure, rather than trusting this legacy field.
             "status": "COMPLETED",
             "harvested": total_harvested,
             "fetched": total_fetched,
@@ -219,6 +249,9 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             "normalized": total_normalized,
         }
 
+    except PipelineLeaseLostError:
+        db.rollback()
+        raise
     except Exception as e:
         print(f"[PipelineRunner] Error running pipeline: {e}")
         db.rollback()

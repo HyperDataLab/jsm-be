@@ -9,6 +9,7 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
@@ -17,12 +18,14 @@ down_revision: Union[str, None] = '805ed54e77fe'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
+JSON_TYPE = sa.JSON().with_variant(postgresql.JSONB(astext_type=sa.Text()), 'postgresql')
+
 
 def upgrade() -> None:
     op.create_table(
         'manuscript_evaluations',
-        sa.Column('id', sa.UUID(), nullable=False),
-        sa.Column('user_id', sa.UUID(), nullable=True),
+        sa.Column('id', sa.Uuid(), nullable=False),
+        sa.Column('user_id', sa.Uuid(), nullable=True),
         sa.Column('journal_id', sa.String(length=255), nullable=False),
         sa.Column('journal_name', sa.String(length=500), nullable=False),
         sa.Column('file_name', sa.String(length=500), nullable=False),
@@ -31,7 +34,7 @@ def upgrade() -> None:
         sa.Column('compatibility_level', sa.String(length=50), nullable=False),
         sa.Column('recommendation', sa.String(length=100), nullable=False),
         sa.Column('critical_mismatch_count', sa.Integer(), nullable=False, server_default='0'),
-        sa.Column('result_snapshot', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column('result_snapshot', JSON_TYPE, nullable=False),
         sa.Column('error_message', sa.Text(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
         sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),

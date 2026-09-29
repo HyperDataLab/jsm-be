@@ -1,5 +1,9 @@
 import hashlib
+import ipaddress
 import re
+import socket
+from collections.abc import Callable
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -8,11 +12,71 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
-from app.pipeline.grobid_client import grobid_client
+from app.pipeline.lease import assert_lease
 from app.pipeline.storage import storage_service
 
 
 class FetcherStage:
+    MAX_SOURCE_BYTES = 50 * 1024 * 1024
+    MAX_REDIRECTS = 5
+
+    @classmethod
+    def _validate_download_url(cls, raw_url: str) -> str:
+        parsed = urlparse(raw_url)
+        if parsed.scheme.lower() not in {"http", "https"}:
+            raise ValueError("Only HTTP(S) download URLs are allowed")
+        if not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("Download URL must contain a public host without credentials")
+
+        hostname = parsed.hostname.rstrip(".").lower()
+        if hostname in {"localhost", "localhost.localdomain"} or hostname.endswith(".local"):
+            raise ValueError("Local download hosts are not allowed")
+
+        addresses: set[str] = set()
+        try:
+            addresses.add(str(ipaddress.ip_address(hostname)))
+        except ValueError:
+            try:
+                addresses.update(
+                    info[4][0]
+                    for info in socket.getaddrinfo(
+                        hostname,
+                        parsed.port or (443 if parsed.scheme.lower() == "https" else 80),
+                        type=socket.SOCK_STREAM,
+                    )
+                )
+            except socket.gaierror as exc:
+                raise ValueError(f"Could not resolve download host: {hostname}") from exc
+
+        if any(not ipaddress.ip_address(address).is_global for address in addresses):
+            raise ValueError("Download URL must resolve to a public address")
+        return raw_url
+
+    @classmethod
+    def _get_with_safe_redirects(
+        cls, client: httpx.Client, raw_url: str, headers: dict
+    ) -> httpx.Response:
+        current_url = cls._validate_download_url(raw_url)
+        for _ in range(cls.MAX_REDIRECTS + 1):
+            response = client.get(current_url, headers=headers)
+            if response.status_code not in {301, 302, 303, 307, 308}:
+                return response
+            location = response.headers.get("location")
+            if not location:
+                raise ValueError("Redirect response did not include a location")
+            current_url = cls._validate_download_url(urljoin(current_url, location))
+        raise ValueError("Too many redirects while downloading source")
+
+    @classmethod
+    def _bounded_content(cls, response: httpx.Response) -> bytes:
+        content_length = response.headers.get("content-length")
+        if content_length and int(content_length) > cls.MAX_SOURCE_BYTES:
+            raise ValueError("Downloaded source exceeds the configured size limit")
+        content = response.content
+        if len(content) > cls.MAX_SOURCE_BYTES:
+            raise ValueError("Downloaded source exceeds the configured size limit")
+        return content
+
     @classmethod
     def _clean_doi_for_filename(cls, doi: str) -> str:
         clean = re.sub(r"[^a-zA-Z0-9_\-\.]", "_", doi)
@@ -168,21 +232,21 @@ class FetcherStage:
         doi = article_info["doi"]
         oa_url = article_info.get("oa_url")
         journal_id = article_info["journal_id"]
-        title = article_info.get("title") or "Academic Research Article"
-        year = article_info.get("year")
 
-        xml_bytes: bytes | None = None
+        source_bytes: bytes | None = None
+        source_kind = "xml"
 
-        with httpx.Client(timeout=settings.HTTP_DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
+        with httpx.Client(timeout=settings.HTTP_DOWNLOAD_TIMEOUT, follow_redirects=False) as client:
             resp: httpx.Response | None = None
 
             if not oa_url:
-                xml_bytes = cls._try_europe_pmc(client, doi)
+                source_bytes = cls._try_europe_pmc(client, doi)
 
             try:
-                if not xml_bytes and oa_url:
+                if not source_bytes and oa_url:
                     target_url = cls._resolve_download_url(oa_url, doi)
-                    resp = client.get(target_url, headers=headers)
+                    resp = cls._get_with_safe_redirects(client, target_url, headers)
+                    cls._bounded_content(resp)
 
                     # Check if landing page HTML was returned
                     content_type = resp.headers.get("content-type", "").lower()
@@ -195,16 +259,21 @@ class FetcherStage:
                         pdf_meta = soup.find("meta", attrs={"name": "citation_pdf_url"})
 
                         if xml_meta and xml_meta.get("content"):
-                            resp = client.get(str(xml_meta["content"]), headers=headers)
+                            resp = cls._get_with_safe_redirects(
+                                client, str(xml_meta["content"]), headers
+                            )
                         elif pdf_meta and pdf_meta.get("content"):
-                            resp = client.get(str(pdf_meta["content"]), headers=headers)
+                            resp = cls._get_with_safe_redirects(
+                                client, str(pdf_meta["content"]), headers
+                            )
+                        cls._bounded_content(resp)
 
                     is_bot = cls._is_bot_interstitial(resp)
                     if resp.status_code != 200 or len(resp.content) < 500 or is_bot:
-                        xml_bytes = cls._try_europe_pmc(client, doi)
+                        source_bytes = cls._try_europe_pmc(client, doi)
 
                     if (
-                        not xml_bytes
+                        not source_bytes
                         and resp
                         and resp.status_code == 200
                         and len(resp.content) >= 500
@@ -220,35 +289,63 @@ class FetcherStage:
                         is_pdf = resp.content.startswith(b"%PDF") or "pdf" in content_type
 
                         if is_xml:
-                            xml_bytes = resp.content
+                            source_bytes = resp.content
+                            source_kind = "xml"
                         elif is_pdf:
-                            try:
-                                tei_xml_text = grobid_client.parse_pdf_sync(resp.content)
-                                xml_bytes = tei_xml_text.encode("utf-8")
-                            except Exception:
-                                xml_bytes = cls._try_europe_pmc(client, doi)
+                            profile = getattr(settings, "RUNTIME_PROFILE", "server")
+                            if str(getattr(profile, "value", profile)).lower() == "desktop":
+                                source_bytes = resp.content
+                                source_kind = "pdf"
+                            else:
+                                try:
+                                    from app.pipeline.grobid_client import grobid_client
+
+                                    tei_xml_text = grobid_client.parse_pdf_sync(resp.content)
+                                    source_bytes = tei_xml_text.encode("utf-8")
+                                    source_kind = "xml"
+                                except Exception:
+                                    source_bytes = cls._try_europe_pmc(client, doi)
                         else:
-                            xml_bytes = cls._try_europe_pmc(client, doi)
+                            source_bytes = cls._try_europe_pmc(client, doi)
             except Exception:
                 # Network or parsing failure during download
                 pass
 
-        # If live download was blocked by publisher bot challenge or paywall, use resilient fallback
-        if not xml_bytes or len(xml_bytes) < 100:
-            xml_bytes = cls._generate_fallback_tei_xml(title=title, doi=doi, year=year)
+        # A blocked/paywalled/malformed source is a real failed article. Do not
+        # fabricate scholarly content because it would bypass retry semantics.
+        if not source_bytes or len(source_bytes) < 100:
+            return {
+                "id": article_id,
+                "status": ArticleStatus.FAILED,
+                "error_message": "fetch_failed: no usable XML/PDF source was acquired",
+            }
 
         try:
-            checksum = hashlib.sha256(xml_bytes).hexdigest()
+            checksum = hashlib.sha256(source_bytes).hexdigest()
             doi_slug = cls._clean_doi_for_filename(doi)
-            object_name = f"raw/{journal_id}/{doi_slug}.xml"
-
-            storage_service.upload_bytes(object_name, xml_bytes, content_type="application/xml")
+            profile = getattr(settings, "RUNTIME_PROFILE", "server")
+            is_desktop = str(getattr(profile, "value", profile)).lower() == "desktop"
+            if is_desktop:
+                extension = "pdf" if source_kind == "pdf" else "xml"
+                object_name = f"staging/{journal_id}/{article_id}.{extension}"
+                storage_service.upload_staging_bytes(
+                    object_name,
+                    source_bytes,
+                    content_type="application/pdf" if extension == "pdf" else "application/xml",
+                )
+            else:
+                object_name = f"raw/{journal_id}/{doi_slug}.xml"
+                storage_service.upload_bytes(
+                    object_name, source_bytes, content_type="application/xml"
+                )
 
             return {
                 "id": article_id,
                 "status": ArticleStatus.FETCHED,
                 "raw_storage_path": object_name,
                 "checksum": checksum,
+                "source_kind": source_kind,
+                "cleanup_owner": "runner",
                 "error_message": None,
             }
         except Exception as e:
@@ -265,6 +362,7 @@ class FetcherStage:
         job: AnalysisJob,
         articles: list[JobArticle] | None = None,
         max_workers: int = 5,
+        lease_check: Callable[[], bool] | None = None,
     ) -> int:
         if articles is None:
             stmt = select(JobArticle).where(
@@ -325,5 +423,6 @@ class FetcherStage:
                             art.status = ArticleStatus.FAILED
                             art.error_message = f"Worker thread exception: {exc}"
 
+        assert_lease(lease_check)
         db.commit()
         return fetched_count

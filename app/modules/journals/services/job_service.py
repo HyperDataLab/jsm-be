@@ -37,18 +37,30 @@ class JobService:
             started_at=datetime.now(UTC),
         )
         db.add(job)
+        db.flush()
+        profile = getattr(settings, "RUNTIME_PROFILE", "server")
+        profile = getattr(profile, "value", profile)
+        if str(profile).lower() == "desktop":
+            from app.pipeline.queue import get_local_pipeline_queue
+
+            get_local_pipeline_queue().enqueue_in_session(db, str(job.id))
         db.commit()
         db.refresh(job)
 
-        # Enqueue into RQ analysis_pipeline queue
-        try:
-            queue = get_pipeline_queue()
-            queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT)
-            logger.info(f"[JobService] Successfully enqueued job {job.id} to RQ analysis_pipeline")
-        except Exception as e:
-            logger.error(
-                f"[JobService] Redis/RQ unavailable, executing pipeline asynchronously or fallback: {e}"
-            )
+        if str(profile).lower() != "desktop":
+            # Enqueue into RQ analysis_pipeline queue for the server profile.
+            try:
+                queue = get_pipeline_queue()
+                queue.enqueue(
+                    run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT
+                )
+                logger.info(
+                    f"[JobService] Successfully enqueued job {job.id} to RQ analysis_pipeline"
+                )
+            except Exception as e:
+                logger.error(
+                    f"[JobService] Redis/RQ unavailable, executing pipeline asynchronously or fallback: {e}"
+                )
 
         return job
 
@@ -154,15 +166,24 @@ class JobService:
         job.status = JobStatus.PENDING
         job.current_step = "QUEUED"
         job.error_message = None
+        profile = getattr(settings, "RUNTIME_PROFILE", "server")
+        profile = getattr(profile, "value", profile)
+        if str(profile).lower() == "desktop":
+            from app.pipeline.queue import get_local_pipeline_queue
+
+            get_local_pipeline_queue().enqueue_in_session(db, str(job.id))
         db.commit()
 
-        # Re-enqueue pipeline runner with 2h timeout
-        try:
-            queue = get_pipeline_queue()
-            queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT)
-            logger.info(f"[JobService] Successfully re-enqueued retry for job {job.id}")
-        except Exception as e:
-            logger.error(f"[JobService] Enqueue retry error: {e}")
+        if str(profile).lower() != "desktop":
+            # Re-enqueue the same full runner for the server profile.
+            try:
+                queue = get_pipeline_queue()
+                queue.enqueue(
+                    run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT
+                )
+                logger.info(f"[JobService] Successfully re-enqueued retry for job {job.id}")
+            except Exception as e:
+                logger.error(f"[JobService] Enqueue retry error: {e}")
 
         return len(failed_articles)
 
