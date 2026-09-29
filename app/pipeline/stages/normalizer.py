@@ -1,10 +1,10 @@
 import re
+from typing import Any
 
 import nltk
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
+from app.db.repositories.job_article_repo import job_article_repo
+from app.modules.journals.models import ArticleStatus
 
 try:
     nltk.data.find("tokenizers/punkt")
@@ -54,22 +54,29 @@ class NormalizerStage:
     @classmethod
     def run(
         cls,
-        db: Session,
-        job: AnalysisJob,
-        articles: list[JobArticle] | None = None,
+        job: Any,
+        articles: list[Any] | None = None,
     ) -> int:
+        job_id_str = str(job.id if hasattr(job, "id") else job.get("id"))
+
         if articles is None:
-            stmt = select(JobArticle).where(
-                JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.PARSED
-            )
-            target_articles = list(db.scalars(stmt).all())
+            target_articles = job_article_repo.list_by_job(job_id_str, status=ArticleStatus.PARSED)
         else:
-            target_articles = [a for a in articles if a.status == ArticleStatus.PARSED]
+            target_articles = [
+                a
+                for a in articles
+                if (a.status if hasattr(a, "status") else a.get("status")) == ArticleStatus.PARSED
+            ]
 
         normalized_count = 0
 
         for article in target_articles:
-            parsed = article.parsed_data or {}
+            art_id = str(article.id if hasattr(article, "id") else article.get("id"))
+            parsed = (
+                article.parsed_data
+                if hasattr(article, "parsed_data")
+                else article.get("parsed_data")
+            ) or {}
             raw_sections = parsed.get("sections", [])
             normalized_sections = []
             sentence_global_idx = 1
@@ -106,19 +113,37 @@ class NormalizerStage:
                     )
 
             if normalized_sections:
-                article.status = ArticleStatus.NORMALIZED
-                article.normalized_data = {
-                    "article_id": str(article.id),
-                    "doi": article.doi,
-                    "title": article.title,
-                    "year": article.year,
-                    "sections": normalized_sections,
+                updates = {
+                    "status": ArticleStatus.NORMALIZED,
+                    "normalized_data": {
+                        "article_id": art_id,
+                        "doi": article.doi if hasattr(article, "doi") else article.get("doi"),
+                        "title": article.title
+                        if hasattr(article, "title")
+                        else article.get("title"),
+                        "year": article.year if hasattr(article, "year") else article.get("year"),
+                        "sections": normalized_sections,
+                    },
+                    "error_message": None,
                 }
-                article.error_message = None
+                if hasattr(article, "status"):
+                    article.status = updates["status"]
+                    article.normalized_data = updates["normalized_data"]
+                    article.error_message = updates["error_message"]
+                elif isinstance(article, dict):
+                    article.update(updates)
+                job_article_repo.update(art_id, updates)
                 normalized_count += 1
             else:
-                article.status = ArticleStatus.FAILED
-                article.error_message = "Normalization resulted in empty sections"
+                updates = {
+                    "status": ArticleStatus.FAILED,
+                    "error_message": "Normalization resulted in empty sections",
+                }
+                if hasattr(article, "status"):
+                    article.status = updates["status"]
+                    article.error_message = updates["error_message"]
+                elif isinstance(article, dict):
+                    article.update(updates)
+                job_article_repo.update(art_id, updates)
 
-        db.commit()
         return normalized_count

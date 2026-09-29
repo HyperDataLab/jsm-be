@@ -74,14 +74,30 @@ class BaseRepository:
             return None
         return FirestoreDocument(doc.to_dict(), doc_id=doc.id)
 
-    def create(self, doc_id: str, data: dict[str, Any]) -> FirestoreDocument:
-        payload = dict(data)
-        payload["id"] = str(doc_id)
+    def get(self, doc_id: str) -> FirestoreDocument | None:
+        return self.get_by_id(doc_id)
+
+    def create(
+        self, data_or_id: str | dict[str, Any], data: dict[str, Any] | None = None
+    ) -> FirestoreDocument:
+        import uuid
+
+        if isinstance(data_or_id, dict):
+            payload = dict(data_or_id)
+            doc_id = str(payload.get("id") or uuid.uuid4())
+        else:
+            doc_id = str(data_or_id)
+            payload = dict(data or {})
+
+        payload["id"] = doc_id
         now_iso = datetime.now(UTC).isoformat()
         payload.setdefault("created_at", now_iso)
         payload.setdefault("updated_at", now_iso)
-        self.collection.document(str(doc_id)).set(payload)
-        return FirestoreDocument(payload, doc_id=str(doc_id))
+        self.collection.document(doc_id).set(payload)
+        return FirestoreDocument(payload, doc_id=doc_id)
+
+    def create_with_id(self, doc_id: str, data: dict[str, Any]) -> FirestoreDocument:
+        return self.create(doc_id, data)
 
     def update(self, doc_id: str, data: dict[str, Any]) -> FirestoreDocument | None:
         payload = dict(data)

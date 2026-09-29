@@ -1,13 +1,13 @@
 import hashlib
 import re
+from typing import Any
 
 import httpx
 from bs4 import BeautifulSoup
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
+from app.db.repositories.job_article_repo import job_article_repo
+from app.modules.journals.models import ArticleStatus
 from app.pipeline.markdown_adapter import MarkdownToTeiXml
 from app.pipeline.pdf_parser_client import pdf_parser_client
 from app.pipeline.storage import storage_service
@@ -199,18 +199,23 @@ class FetcherStage:
     @classmethod
     def run(
         cls,
-        db: Session,
-        job: AnalysisJob,
-        articles: list[JobArticle] | None = None,
+        job: Any,
+        articles: list[Any] | None = None,
         max_workers: int = 5,
     ) -> int:
+        job_id_str = str(job.id if hasattr(job, "id") else job.get("id"))
+
         if articles is None:
-            stmt = select(JobArticle).where(
-                JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.HARVESTED
+            target_articles = job_article_repo.list_by_job(
+                job_id_str, status=ArticleStatus.HARVESTED
             )
-            target_articles = list(db.scalars(stmt).all())
         else:
-            target_articles = [a for a in articles if a.status == ArticleStatus.HARVESTED]
+            target_articles = [
+                a
+                for a in articles
+                if (a.status if hasattr(a, "status") else a.get("status"))
+                == ArticleStatus.HARVESTED
+            ]
 
         if not target_articles:
             return 0
@@ -220,15 +225,17 @@ class FetcherStage:
             "Accept": "application/xml, application/pdf, text/xml, text/html, */*;q=0.8",
         }
 
-        articles_map = {str(a.id): a for a in target_articles}
+        articles_map = {str(a.id if hasattr(a, "id") else a.get("id")): a for a in target_articles}
         tasks = [
             {
-                "id": str(a.id),
-                "doi": a.doi,
-                "oa_url": a.oa_url,
-                "journal_id": str(a.journal_id),
-                "title": a.title,
-                "year": a.year,
+                "id": str(a.id if hasattr(a, "id") else a.get("id")),
+                "doi": a.doi if hasattr(a, "doi") else a.get("doi"),
+                "oa_url": a.oa_url if hasattr(a, "oa_url") else a.get("oa_url"),
+                "journal_id": str(
+                    a.journal_id if hasattr(a, "journal_id") else a.get("journal_id")
+                ),
+                "title": a.title if hasattr(a, "title") else a.get("title"),
+                "year": a.year if hasattr(a, "year") else a.get("year"),
             }
             for a in target_articles
         ]
@@ -249,19 +256,38 @@ class FetcherStage:
                     art_id = str(result["id"])
                     art = articles_map.get(art_id)
                     if art:
-                        art.status = result["status"]
-                        art.raw_storage_path = result.get("raw_storage_path")
-                        art.checksum = result.get("checksum")
-                        art.error_message = result.get("error_message")
+                        updates = {
+                            "status": result["status"],
+                            "raw_storage_path": result.get("raw_storage_path"),
+                            "checksum": result.get("checksum"),
+                            "error_message": result.get("error_message"),
+                        }
+                        if hasattr(art, "status"):
+                            art.status = updates["status"]
+                            art.raw_storage_path = updates["raw_storage_path"]
+                            art.checksum = updates["checksum"]
+                            art.error_message = updates["error_message"]
+                        elif isinstance(art, dict):
+                            art.update(updates)
+
+                        job_article_repo.update(art_id, updates)
+
                         if result["status"] == ArticleStatus.FETCHED:
                             fetched_count += 1
                 except Exception as exc:
                     failed_id = futures.get(future)
                     if failed_id is not None:
+                        updates = {
+                            "status": ArticleStatus.FAILED,
+                            "error_message": f"Worker thread exception: {exc}",
+                        }
                         art = articles_map.get(failed_id)
                         if art:
-                            art.status = ArticleStatus.FAILED
-                            art.error_message = f"Worker thread exception: {exc}"
+                            if hasattr(art, "status"):
+                                art.status = updates["status"]
+                                art.error_message = updates["error_message"]
+                            elif isinstance(art, dict):
+                                art.update(updates)
+                        job_article_repo.update(failed_id, updates)
 
-        db.commit()
         return fetched_count

@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.pipeline.storage import StorageService
+from app.pipeline.storage import CLOUDINARY_AVAILABLE, StorageService
 
 
 @pytest.fixture
@@ -65,6 +65,7 @@ def test_storage_service_delete_prefix_local(temp_storage: StorageService):
     assert count == 2
 
 
+@pytest.mark.skipif(not CLOUDINARY_AVAILABLE, reason="cloudinary package not installed")
 def test_storage_service_cloudinary_upload():
     mock_uploader = MagicMock()
     mock_uploader.upload.return_value = {
@@ -91,6 +92,7 @@ def test_storage_service_cloudinary_upload():
         assert kwargs["public_id"] == "jsm-articles/raw/j1/a1.xml"
 
 
+@pytest.mark.skipif(not CLOUDINARY_AVAILABLE, reason="cloudinary package not installed")
 def test_storage_service_cloudinary_destroy_and_prefix():
     mock_uploader = MagicMock()
     mock_api = MagicMock()

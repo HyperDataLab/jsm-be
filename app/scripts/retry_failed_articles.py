@@ -10,15 +10,10 @@ and runs the enhanced Fetcher -> Parser -> Normalizer pipeline with:
 
 import time
 
-from sqlalchemy import func, select
-
-from app.core.database import get_session_factory
-from app.modules.journals.models import (
-    AnalysisJob,
-    ArticleStatus,
-    JobArticle,
-    JobStatus,
-)
+from app.db.repositories.job_article_repo import job_article_repo
+from app.db.repositories.job_repo import job_repo
+from app.db.repositories.journal_repo import journal_repo
+from app.modules.journals.models import ArticleStatus, JobStatus
 from app.pipeline.stages.fetcher import FetcherStage
 from app.pipeline.stages.normalizer import NormalizerStage
 from app.pipeline.stages.parser import ParserStage
@@ -28,82 +23,91 @@ from app.pipeline.storage import storage_service
 def run_recovery():
     print("=" * 80)
     print("  JSM ARTICLES RETRY & RECOVERY RUNNER")
-    print("  Bypassing Bot Interstitials & Europe PMC Rate Limits")
+    print("  Bypassing Bot Interstitials & Europe PMC Rate Limits (Firestore)")
     print("=" * 80)
 
-    db_factory = get_session_factory()
-    with db_factory() as db:
-        failed_articles = list(
-            db.scalars(select(JobArticle).where(JobArticle.status == ArticleStatus.FAILED)).all()
+    # Find all articles currently in FAILED status
+    all_failed = [
+        doc
+        for doc in job_article_repo.collection.stream()
+        if doc.to_dict().get("status") == ArticleStatus.FAILED
+    ]
+    total_failed = len(all_failed)
+    print(f"[*] Found {total_failed} articles currently in FAILED status.")
+
+    if total_failed == 0:
+        print("[✓] No failed articles to retry. Everything is in order!")
+        return
+
+    # Reset all failed to HARVESTED
+    job_ids = set()
+    for doc in all_failed:
+        doc_data = doc.to_dict()
+        art_id = doc.id
+        j_id = doc_data.get("job_id")
+        if j_id:
+            job_ids.add(j_id)
+        current_retries = doc_data.get("retry_count", 0)
+        job_article_repo.update(
+            art_id,
+            {
+                "status": ArticleStatus.HARVESTED,
+                "error_message": None,
+                "retry_count": current_retries + 1,
+            },
         )
-        total_failed = len(failed_articles)
-        print(f"[*] Found {total_failed} articles currently in FAILED status.")
 
-        if total_failed == 0:
-            print("[✓] No failed articles to retry. Everything is in order!")
-            return
-
-        # Reset all failed to HARVESTED
-        for a in failed_articles:
-            a.status = ArticleStatus.HARVESTED
-            a.error_message = None
-            a.retry_count += 1
-        db.commit()
-        print(f"[+] Reset {total_failed} articles back to HARVESTED status.")
-
-        # Group by job_id to run stages per job
-        job_ids = list({a.job_id for a in failed_articles})
-        print(f"[*] Grouped into {len(job_ids)} distinct AnalysisJobs.")
+    print(f"[+] Reset {total_failed} articles back to HARVESTED status.")
+    print(f"[*] Grouped into {len(job_ids)} distinct AnalysisJobs.")
 
     overall_recovered = 0
     start_time = time.time()
 
     for idx, j_id in enumerate(job_ids, 1):
-        with db_factory() as db:
-            job = db.get(AnalysisJob, j_id)
-            if not job:
-                continue
+        job = job_repo.get(str(j_id))
+        if not job:
+            continue
 
-            print(f"\n[{idx}/{len(job_ids)}] >>> Retrying Job: {job.id} ({job.journal.title})")
+        journal = journal_repo.get(str(job.journal_id))
+        job.journal = journal
 
-            # 1. Re-run Fetcher on HARVESTED articles
-            job.current_step = "FETCHER_RETRY"
-            db.commit()
-            print("  Stage 2: Fetching full-text with bot-bypass...")
-            f_count = FetcherStage.run(db, job)
-            print(f"  [✓] Fetched {f_count} newly recovered files into MinIO.")
+        print(
+            f"\n[{idx}/{len(job_ids)}] >>> Retrying Job: {job.id} ({journal.title if journal else 'Unknown'})"
+        )
 
-            # 2. Re-run Parser on newly FETCHED articles
-            job.current_step = "PARSER_RETRY"
-            db.commit()
-            print("  Stage 3: Parsing XML structure...")
-            p_count = ParserStage.run(db, job)
-            print(f"  [✓] Parsed {p_count} articles.")
+        # 1. Re-run Fetcher on HARVESTED articles
+        job_repo.update(str(job.id), {"current_step": "FETCHER_RETRY"})
+        print("  Stage 2: Fetching full-text with bot-bypass...")
+        f_count = FetcherStage.run(job)
+        print(f"  [✓] Fetched {f_count} newly recovered files into storage.")
 
-            # 3. Re-run Normalizer on newly PARSED articles
-            job.current_step = "NORMALIZER_RETRY"
-            db.commit()
-            print("  Stage 4: Normalizing articles...")
-            n_count = NormalizerStage.run(db, job)
-            print(f"  [✓] Normalized {n_count} articles.")
+        # 2. Re-run Parser on newly FETCHED articles
+        job_repo.update(str(job.id), {"current_step": "PARSER_RETRY"})
+        print("  Stage 3: Parsing XML structure...")
+        p_count = ParserStage.run(job)
+        print(f"  [✓] Parsed {p_count} articles.")
 
-            overall_recovered += n_count
+        # 3. Re-run Normalizer on newly PARSED articles
+        job_repo.update(str(job.id), {"current_step": "NORMALIZER_RETRY"})
+        print("  Stage 4: Normalizing articles...")
+        n_count = NormalizerStage.run(job)
+        print(f"  [✓] Normalized {n_count} articles.")
 
-            # Update job progress & completed status
-            total_norm_for_job = (
-                db.scalar(
-                    select(func.count(JobArticle.id)).where(
-                        JobArticle.job_id == job.id,
-                        JobArticle.status == ArticleStatus.NORMALIZED,
-                    )
-                )
-                or 0
-            )
-            job.current_step = "COMPLETED"
-            job.status = JobStatus.COMPLETED
-            job.progress = 100.0
-            db.commit()
-            print(f"  [*] Total normalized articles now in job: {total_norm_for_job}")
+        overall_recovered += n_count
+
+        # Update job progress & completed status
+        total_norm_for_job = job_article_repo.count_by_job_and_status(
+            str(job.id), ArticleStatus.NORMALIZED
+        )
+        job_repo.update(
+            str(job.id),
+            {
+                "current_step": "COMPLETED",
+                "status": JobStatus.COMPLETED,
+                "progress": 100.0,
+            },
+        )
+        print(f"  [*] Total normalized articles now in job: {total_norm_for_job}")
 
     elapsed = time.time() - start_time
     print("\n" + "=" * 80)
@@ -113,26 +117,6 @@ def run_recovery():
     print(f"  Newly Recovered & Normalized: {overall_recovered} articles")
     print(f"  Recovery Rate: {(overall_recovered / total_failed * 100):.1f}%")
     print(f"  Time Elapsed: {elapsed:.1f}s ({elapsed / 60:.2f} mins)")
-
-    # Final DB & MinIO Status
-    with db_factory() as db:
-        final_norm = (
-            db.scalar(
-                select(func.count(JobArticle.id)).where(
-                    JobArticle.status == ArticleStatus.NORMALIZED
-                )
-            )
-            or 0
-        )
-        final_failed = (
-            db.scalar(
-                select(func.count(JobArticle.id)).where(JobArticle.status == ArticleStatus.FAILED)
-            )
-            or 0
-        )
-        print("\n  [Final Database Status]")
-        print(f"  Total NormalizedArticles: {final_norm}")
-        print(f"  Remaining Failed: {final_failed}")
 
     try:
         count, mb = storage_service.get_stats(prefix="raw/")

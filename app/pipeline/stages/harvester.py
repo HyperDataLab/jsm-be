@@ -2,15 +2,9 @@ import re
 from typing import Any
 
 import httpx
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.journals.models import (
-    AnalysisJob,
-    ArticleStatus,
-    JobArticle,
-)
+from app.modules.journals.models import ArticleStatus
 
 
 class HarvesterStage:
@@ -37,19 +31,38 @@ class HarvesterStage:
         return True
 
     @classmethod
-    def _build_openalex_filter(cls, job: AnalysisJob) -> str:
-        config = job.configuration
-        journal = job.journal
+    def _build_openalex_filter(cls, job: Any) -> str:
+        config = job.configuration if hasattr(job, "configuration") else job.get("configuration")
+        journal = job.journal if hasattr(job, "journal") else job.get("journal")
+
+        openalex_id = (
+            journal.openalex_id
+            if hasattr(journal, "openalex_id")
+            else (journal.get("openalex_id") if journal else None)
+        )
+        issn_l = (
+            journal.issn_l
+            if hasattr(journal, "issn_l")
+            else (journal.get("issn_l") if journal else None)
+        )
 
         source_filter = ""
-        if journal.openalex_id:
-            clean_source_id = journal.openalex_id.split("/")[-1]
+        if openalex_id:
+            clean_source_id = openalex_id.split("/")[-1]
             source_filter = f"primary_location.source.id:{clean_source_id}"
-        elif journal.issn_l:
-            source_filter = f"primary_location.source.issn:{journal.issn_l}"
+        elif issn_l:
+            source_filter = f"primary_location.source.issn:{issn_l}"
 
-        year_from = config.year_from if config else 2020
-        year_to = config.year_to if config else 2024
+        year_from = (
+            (config.year_from if hasattr(config, "year_from") else config.get("year_from"))
+            if config
+            else 2020
+        )
+        year_to = (
+            (config.year_to if hasattr(config, "year_to") else config.get("year_to"))
+            if config
+            else 2024
+        )
         year_filter = f"publication_year:{year_from}-{year_to}"
         type_filter = "type:article"
         return (
@@ -61,13 +74,12 @@ class HarvesterStage:
     @classmethod
     def harvest_batch(
         cls,
-        db: Session,
-        job: AnalysisJob,
+        job: Any,
         needed: int,
         seen_dois: set[str],
         start_page: int = 1,
         max_page_limit: int = 50,
-    ) -> tuple[list[JobArticle], set[str], int, bool]:
+    ) -> tuple[list[dict], set[str], int, bool]:
         """Harvest up to `needed` unique research articles starting from `start_page`.
 
         Returns: (batch_articles, updated_seen_dois, next_page_cursor, is_exhausted)
@@ -79,7 +91,7 @@ class HarvesterStage:
         url = f"{settings.OPENALEX_BASE_URL}/works"
         page = start_page
         per_page = min(100, max(needed, 25))
-        batch_articles: list[JobArticle] = []
+        batch_articles: list[dict] = []
         is_exhausted = False
 
         headers = {"User-Agent": f"JSM-Pipeline/1.0 (mailto:{settings.OPENALEX_EMAIL})"}
@@ -152,20 +164,21 @@ class HarvesterStage:
                     volume = str(biblio.get("volume")) if biblio.get("volume") else None
                     issue = str(biblio.get("issue")) if biblio.get("issue") else None
 
-                    article = JobArticle(
-                        job_id=job.id,
-                        journal_id=journal.id,
-                        doi=doi,
-                        title=title,
-                        year=pub_year,
-                        volume=volume,
-                        issue=issue,
-                        article_type="article",
-                        license=license_str,
-                        oa_url=oa_url,
-                        status=ArticleStatus.HARVESTED,
-                    )
-                    db.add(article)
+                    article = {
+                        "job_id": str(job.id),
+                        "journal_id": str(
+                            journal.id if hasattr(journal, "id") else journal.get("id")
+                        ),
+                        "doi": doi,
+                        "title": title,
+                        "year": pub_year,
+                        "volume": volume,
+                        "issue": issue,
+                        "article_type": "article",
+                        "license": license_str,
+                        "oa_url": oa_url,
+                        "status": ArticleStatus.HARVESTED,
+                    }
                     seen_dois.add(doi)
                     batch_articles.append(article)
 
@@ -174,17 +187,26 @@ class HarvesterStage:
 
                 page += 1
 
-        db.commit()
+        if batch_articles:
+            from app.db.repositories.job_article_repo import job_article_repo
+
+            job_article_repo.create_batch(batch_articles)
+            # Re-fetch them so they have IDs
+            fetched = job_article_repo.list_by_job(str(job.id), status=ArticleStatus.HARVESTED)
+            # Sort by created_at desc and take len(batch_articles)
+            fetched.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
+            batch_articles = fetched[: len(batch_articles)]
+
         return batch_articles, seen_dois, page, is_exhausted
 
     @classmethod
-    def run(cls, db: Session, job: AnalysisJob) -> int:
-        target_count = job.configuration.target_articles if job.configuration else 300
-        existing_dois = set(
-            db.scalars(select(JobArticle.doi).where(JobArticle.job_id == job.id)).all()
-        )
+    def run(cls, job: Any) -> int:
+        from app.db.repositories.job_article_repo import job_article_repo
+
+        target_count = job.configuration.get("target_articles", 300) if job.configuration else 300
+        existing_dois = job_article_repo.get_seen_dois(str(job.id))
+
         articles, _, _, _ = cls.harvest_batch(
-            db=db,
             job=job,
             needed=target_count,
             seen_dois=existing_dois,

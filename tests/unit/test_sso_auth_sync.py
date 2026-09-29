@@ -1,7 +1,6 @@
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy.orm import Session
 
 from app.core.dependencies import (
     get_current_user,
@@ -9,7 +8,8 @@ from app.core.dependencies import (
     resolve_role_from_sso,
 )
 from app.core.exceptions import ForbiddenException
-from app.modules.users.models import User
+from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.user_repo import user_repo
 
 
 def test_resolve_role_admin_group():
@@ -34,7 +34,7 @@ def test_resolve_role_user_group():
     assert resolve_role_from_sso(profile_user_empty) == "USER"
 
 
-def test_get_current_user_creates_new_user_in_db(db_session: Session):
+def test_get_current_user_creates_new_user_in_db():
     mock_profile = {
         "sub": "sso-12345",
         "email": "new_scholar@lab.edu.vn",
@@ -43,28 +43,26 @@ def test_get_current_user_creates_new_user_in_db(db_session: Session):
     }
 
     with patch("app.core.dependencies.fetch_sso_user_profile", return_value=mock_profile):
-        user = get_current_user(token="mock-token-xyz", db=db_session)
+        user = get_current_user(token="mock-token-xyz")
         assert user is not None
         assert user.email == "new_scholar@lab.edu.vn"
         assert user.full_name == "TS. Le Van C"
         assert user.role == "USER"
         assert user.is_active is True
 
-        # Verify saved in DB
-        db_user = db_session.query(User).filter(User.email == "new_scholar@lab.edu.vn").first()
+        # Verify saved in Firestore
+        db_user = user_repo.get_by_email("new_scholar@lab.edu.vn")
         assert db_user is not None
         assert db_user.id == user.id
 
 
-def test_get_current_user_updates_existing_user(db_session: Session):
-    existing = User(
+def test_get_current_user_updates_existing_user():
+    _ = user_repo.create_user(
         email="existing_user@lab.edu.vn",
         full_name="Old Name",
         role="USER",
         is_active=True,
     )
-    db_session.add(existing)
-    db_session.commit()
 
     mock_profile_updated = {
         "sub": "sso-999",
@@ -74,14 +72,19 @@ def test_get_current_user_updates_existing_user(db_session: Session):
     }
 
     with patch("app.core.dependencies.fetch_sso_user_profile", return_value=mock_profile_updated):
-        user = get_current_user(token="mock-token-xyz", db=db_session)
+        user = get_current_user(token="mock-token-xyz")
         assert user.full_name == "Updated Name"
         assert user.role == "ADMIN"
 
 
 def test_require_admin_guard():
-    admin_user = User(email="adm@test.com", full_name="Adm", role="ADMIN", is_active=True)
-    normal_user = User(email="usr@test.com", full_name="Usr", role="USER", is_active=True)
+    admin_user = FirestoreDocument(
+        {"email": "adm@test.com", "full_name": "Adm", "role": "ADMIN", "is_active": True},
+        doc_id="1",
+    )
+    normal_user = FirestoreDocument(
+        {"email": "usr@test.com", "full_name": "Usr", "role": "USER", "is_active": True}, doc_id="2"
+    )
 
     assert require_admin(current_user=admin_user) == admin_user
 

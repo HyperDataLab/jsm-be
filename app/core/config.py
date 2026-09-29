@@ -28,13 +28,6 @@ class Settings(BaseSettings):
     # ── 2. API Prefix ─────────────────────────────────────────────
     API_V1_PREFIX: str = "/api/v1"
 
-    # ── 3. Database (PostgreSQL) ──────────────────────────────────
-    DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:5432/jsm_db"
-    POSTGRES_USER: str = "postgres"
-    POSTGRES_PASSWORD: str = "postgres"
-    POSTGRES_DB: str = "jsm_db"
-    POSTGRES_PORT: int = 5432
-
     # ── 4. Security & JWT & SSO ───────────────────────────────────
     SECRET_KEY: str = "dev-secret-key-do-not-use-in-production"
     ALGORITHM: str = "HS256"
@@ -91,7 +84,6 @@ class Settings(BaseSettings):
     PIPELINE_CONCURRENCY: int = 5
 
     # ── 12. Docker Internal Network URLs ──────────────────────────
-    DOCKER_DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@db:5432/jsm_db"
     DOCKER_REDIS_URL: str = "redis://redis:6379/0"
 
     # ── 13. Firebase Firestore Database ───────────────────────────

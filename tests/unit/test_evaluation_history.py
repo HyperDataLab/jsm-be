@@ -1,10 +1,9 @@
 import pytest
-from sqlalchemy.orm import Session
 
 from app.core.exceptions import ForbiddenException
-from app.modules.student.models import ManuscriptEvaluation
+from app.db.repositories.evaluation_repo import evaluation_repo
+from app.db.repositories.user_repo import user_repo
 from app.modules.student.service import StudentManuscriptService
-from app.modules.users.models import User
 
 
 def create_mock_result(score=85.0):
@@ -36,15 +35,12 @@ def create_mock_result(score=85.0):
     }
 
 
-def test_save_evaluation(db_session: Session):
-    user = User(email="test@user.com", full_name="Test User", role="USER")
-    db_session.add(user)
-    db_session.commit()
+def test_save_evaluation():
+    user = user_repo.create({"email": "test@user.com", "full_name": "Test User", "role": "USER"})
 
     result = create_mock_result(85.0)
 
     eval_record = StudentManuscriptService.save_evaluation(
-        db=db_session,
         user_id=user.id,
         journal_id="123",
         journal_name="IEEE Access",
@@ -65,15 +61,12 @@ def test_save_evaluation(db_session: Session):
     assert snap["manuscript_file_name"] == "paper.pdf"
 
 
-def test_list_evaluations_filters(db_session: Session):
-    user1 = User(email="user1@x.com", full_name="U1")
-    user2 = User(email="user2@x.com", full_name="U2")
-    db_session.add_all([user1, user2])
-    db_session.commit()
+def test_list_evaluations_filters():
+    user1 = user_repo.create({"email": "user1@x.com", "full_name": "U1"})
+    user2 = user_repo.create({"email": "user2@x.com", "full_name": "U2"})
 
     # Add evaluations for User 1
     StudentManuscriptService.save_evaluation(
-        db=db_session,
         user_id=user1.id,
         journal_id="J1",
         journal_name="Nature",
@@ -81,7 +74,6 @@ def test_list_evaluations_filters(db_session: Session):
         result=create_mock_result(90.0),
     )
     StudentManuscriptService.save_evaluation(
-        db=db_session,
         user_id=user1.id,
         journal_id="J2",
         journal_name="Science",
@@ -91,7 +83,6 @@ def test_list_evaluations_filters(db_session: Session):
 
     # Add evaluation for User 2
     StudentManuscriptService.save_evaluation(
-        db=db_session,
         user_id=user2.id,
         journal_id="J1",
         journal_name="Nature",
@@ -100,38 +91,33 @@ def test_list_evaluations_filters(db_session: Session):
     )
 
     # Get evaluations for user 1
-    res1 = StudentManuscriptService.list_evaluations(db=db_session, user_id=user1.id)
+    res1 = StudentManuscriptService.list_evaluations(user_id=user1.id)
     assert res1["total"] == 2
 
     # Filter by search
-    res_search = StudentManuscriptService.list_evaluations(
-        db=db_session, user_id=user1.id, search="science"
-    )
+    res_search = StudentManuscriptService.list_evaluations(user_id=user1.id, search="science")
     assert res_search["total"] == 1
     assert res_search["items"][0].journal_name == "Science"
 
     # Filter by compatibility
     res_comp = StudentManuscriptService.list_evaluations(
-        db=db_session, user_id=user1.id, compatibility="WEAK_MATCH"
+        user_id=user1.id, compatibility="WEAK_MATCH"
     )
     assert res_comp["total"] == 1
 
     # Stats
-    stats = StudentManuscriptService.get_evaluation_stats(db=db_session, user_id=user1.id)
+    stats = StudentManuscriptService.get_evaluation_stats(user_id=user1.id)
     assert stats["total_evaluations"] == 2
     assert stats["strong_matches"] == 1
     assert stats["need_revision"] == 2
     assert stats["average_compatibility"] == 75.0
 
 
-def test_evaluation_ownership(db_session: Session):
-    user1 = User(email="o1@x.com", full_name="U1")
-    user2 = User(email="o2@x.com", full_name="U2")
-    db_session.add_all([user1, user2])
-    db_session.commit()
+def test_evaluation_ownership():
+    user1 = user_repo.create({"email": "o1@x.com", "full_name": "U1"})
+    user2 = user_repo.create({"email": "o2@x.com", "full_name": "U2"})
 
     eval_record = StudentManuscriptService.save_evaluation(
-        db=db_session,
         user_id=user1.id,
         journal_id="J1",
         journal_name="Nature",
@@ -140,16 +126,16 @@ def test_evaluation_ownership(db_session: Session):
     )
 
     # User 1 can view
-    detail = StudentManuscriptService.get_evaluation_detail(db_session, eval_record.id, user1.id)
+    detail = StudentManuscriptService.get_evaluation_detail(eval_record.id, user1.id)
     assert detail.id == eval_record.id
 
     # User 2 gets Forbidden
     with pytest.raises(ForbiddenException):
-        StudentManuscriptService.get_evaluation_detail(db_session, eval_record.id, user2.id)
+        StudentManuscriptService.get_evaluation_detail(eval_record.id, user2.id)
 
     with pytest.raises(ForbiddenException):
-        StudentManuscriptService.delete_evaluation(db_session, eval_record.id, user2.id)
+        StudentManuscriptService.delete_evaluation(eval_record.id, user2.id)
 
     # User 1 can delete
-    assert StudentManuscriptService.delete_evaluation(db_session, eval_record.id, user1.id) is True
-    assert db_session.query(ManuscriptEvaluation).filter_by(id=eval_record.id).first() is None
+    assert StudentManuscriptService.delete_evaluation(eval_record.id, user1.id) is True
+    assert evaluation_repo.get(eval_record.id) is None

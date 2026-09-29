@@ -5,8 +5,8 @@ from app.pipeline.stages.harvester import HarvesterStage
 
 
 def test_harvester_harvest_batch_basic():
-    job_id = uuid.uuid4()
-    journal_id = uuid.uuid4()
+    job_id = str(uuid.uuid4())
+    journal_id = str(uuid.uuid4())
     mock_job = MagicMock()
     mock_job.id = job_id
     mock_job.journal.id = journal_id
@@ -14,8 +14,6 @@ def test_harvester_harvest_batch_basic():
     mock_job.journal.issn_l = None
     mock_job.configuration.year_from = 2021
     mock_job.configuration.year_to = 2024
-
-    mock_db = MagicMock()
 
     mock_results_page1 = [
         {
@@ -34,7 +32,6 @@ def test_harvester_harvest_batch_basic():
 
     with patch("httpx.Client.get", return_value=mock_resp):
         batch, seen, next_page, is_exhausted = HarvesterStage.harvest_batch(
-            db=mock_db,
             job=mock_job,
             needed=3,
             seen_dois=set(),
@@ -44,13 +41,11 @@ def test_harvester_harvest_batch_basic():
         assert len(batch) == 3
         assert len(seen) == 3
         assert is_exhausted is False
-        assert mock_db.add.call_count == 3
-        assert mock_db.commit.called
 
 
 def test_harvester_harvest_batch_seen_dois():
-    job_id = uuid.uuid4()
-    journal_id = uuid.uuid4()
+    job_id = str(uuid.uuid4())
+    journal_id = str(uuid.uuid4())
     mock_job = MagicMock()
     mock_job.id = job_id
     mock_job.journal.id = journal_id
@@ -58,8 +53,6 @@ def test_harvester_harvest_batch_seen_dois():
     mock_job.journal.issn_l = None
     mock_job.configuration.year_from = 2021
     mock_job.configuration.year_to = 2024
-
-    mock_db = MagicMock()
 
     mock_results = [
         {
@@ -80,7 +73,6 @@ def test_harvester_harvest_batch_seen_dois():
 
     with patch("httpx.Client.get", return_value=mock_resp):
         batch, seen, next_page, is_exhausted = HarvesterStage.harvest_batch(
-            db=mock_db,
             job=mock_job,
             needed=2,
             seen_dois={"10.1000/1"},

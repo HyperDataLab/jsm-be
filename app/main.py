@@ -18,14 +18,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    try:
-        from app.core.database import Base, get_engine
-        from app.modules.student import models as _student_models  # noqa: F401
-        from app.modules.users import models as _user_models  # noqa: F401
-
-        Base.metadata.create_all(bind=get_engine())
-    except Exception as e:
-        logger.warning(f"Database table check warning: {e}")
+    # Firestore doesn't require explicit schema creation
     yield
 
 

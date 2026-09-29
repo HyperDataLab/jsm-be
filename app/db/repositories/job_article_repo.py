@@ -26,6 +26,22 @@ class JobArticleRepository(BaseRepository):
         )
         return int(query.get()[0][0].value)
 
+    def list_by_journal(
+        self, journal_id: str, status: str | None = None
+    ) -> list[FirestoreDocument]:
+        query = self.collection.where(filter=FieldFilter("journal_id", "==", str(journal_id)))
+        if status:
+            query = query.where(filter=FieldFilter("status", "==", str(status)))
+        return [FirestoreDocument(d.to_dict(), doc_id=d.id) for d in query.stream()]
+
+    def count_by_journal_and_status(self, journal_id: str, status: str) -> int:
+        query = (
+            self.collection.where(filter=FieldFilter("journal_id", "==", str(journal_id)))
+            .where(filter=FieldFilter("status", "==", str(status)))
+            .count()
+        )
+        return int(query.get()[0][0].value)
+
     def get_seen_dois(self, job_id: str) -> set[str]:
         query = self.collection.where(filter=FieldFilter("job_id", "==", str(job_id)))
         # Only fetch doi field
