@@ -169,7 +169,10 @@ def get_current_user(
         if full_name and user.full_name != full_name:
             update_payload["full_name"] = full_name
             updated = True
-        if user.role != assigned_role:
+        # Firestore is the source of truth for an existing account's system
+        # role. SSO profiles that omit admin claims resolve to USER; do not let
+        # that default silently demote an administrator assigned in Firestore.
+        if assigned_role == "ADMIN" and str(user.role).upper() != "ADMIN":
             update_payload["role"] = assigned_role
             updated = True
         if updated:
@@ -223,7 +226,9 @@ def get_optional_current_user(
             if full_name and user.full_name != full_name:
                 update_payload["full_name"] = full_name
                 updated = True
-            if user.role != assigned_role:
+            # Match the required-auth path: an SSO profile without an admin
+            # claim must not overwrite a role explicitly set in Firestore.
+            if assigned_role == "ADMIN" and str(user.role).upper() != "ADMIN":
                 update_payload["role"] = assigned_role
                 updated = True
             if updated:
