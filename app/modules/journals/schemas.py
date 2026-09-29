@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class AnalysisStatus(StrEnum):
@@ -156,5 +156,10 @@ class JobArticleResponse(BaseModel):
     checksum: str | None = None
     error_message: str | None = None
     retry_count: int = 0
-    created_at: datetime
+    created_at: datetime | None = None
     updated_at: datetime
+
+    @field_validator("retry_count", mode="before")
+    @classmethod
+    def default_missing_retry_count(cls, value: int | None) -> int:
+        return 0 if value is None else value

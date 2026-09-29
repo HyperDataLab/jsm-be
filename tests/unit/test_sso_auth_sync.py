@@ -77,6 +77,32 @@ def test_get_current_user_updates_existing_user():
         assert user.role == "ADMIN"
 
 
+def test_get_current_user_preserves_firestore_admin_when_sso_has_no_admin_claim():
+    admin = user_repo.create_user(
+        email="firestore_admin@example.com",
+        full_name="Firestore Admin",
+        role="ADMIN",
+        is_active=True,
+    )
+    ordinary_sso_profile = {
+        "sub": "sso-firestore-admin",
+        "email": "firestore_admin@example.com",
+        "name": "Firestore Admin",
+        "groups": ["member"],
+    }
+
+    with patch(
+        "app.core.dependencies.fetch_sso_user_profile",
+        return_value=ordinary_sso_profile,
+    ):
+        current_user = get_current_user(token="mock-token-xyz")
+
+    stored_user = user_repo.get_by_email("firestore_admin@example.com")
+    assert current_user.id == admin.id
+    assert current_user.role == "ADMIN"
+    assert stored_user.role == "ADMIN"
+
+
 def test_require_admin_guard():
     admin_user = FirestoreDocument(
         {"email": "adm@test.com", "full_name": "Adm", "role": "ADMIN", "is_active": True},
