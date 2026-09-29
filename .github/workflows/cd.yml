@@ -91,12 +91,13 @@ jobs:
           IMAGE_PDF_PARSER: ${{ env.REGISTRY }}/${{ env.REPO_LOWER }}/pdf-parser:latest
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USERNAME }}
           password: ${{ secrets.SSH_PASSWORD }}
           port: ${{ secrets.SSH_PORT || 22 }}
-          envs: IMAGE_BACKEND,IMAGE_PDF_PARSER,GITHUB_TOKEN,GITHUB_ACTOR
+          envs: IMAGE_BACKEND,IMAGE_PDF_PARSER,GITHUB_TOKEN,GITHUB_ACTOR,GITHUB_REPOSITORY
           script: |
             TARGET_DIR="${{ secrets.SERVER_PROJECT_PATH }}"
             if [ -z "$TARGET_DIR" ]; then
@@ -104,12 +105,20 @@ jobs:
             fi
 
             echo "Navigating to $TARGET_DIR..."
+            mkdir -p "$TARGET_DIR"
             cd "$TARGET_DIR" || exit 1
 
-            echo "Pulling latest docker-compose.prod.yml and repository changes..."
-            git fetch origin
-            git checkout main
-            git pull origin main
+            echo "Syncing repository from GitHub..."
+            if [ ! -d ".git" ]; then
+              echo "Git repository not found in $TARGET_DIR. Initializing..."
+              git init
+              git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" || git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            else
+              git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            fi
+
+            git fetch origin main
+            git checkout -B main origin/main
 
             echo "Logging in to GHCR on server..."
             echo "${GITHUB_TOKEN}" | docker login ${{ env.REGISTRY }} -u "${GITHUB_ACTOR}" --password-stdin
@@ -118,10 +127,10 @@ jobs:
             export IMAGE_PDF_PARSER=$IMAGE_PDF_PARSER
 
             echo "Pulling latest Docker images from GHCR..."
-            docker compose -f docker-compose.prod.yml pull || docker-compose -f docker-compose.prod.yml pull
+            docker compose -f docker-compose.prod.yml pull
 
             echo "Restarting containers with Docker Compose..."
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans || docker-compose -f docker-compose.prod.yml up -d --remove-orphans
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans
 
             echo "Cleaning up dangling images..."
             docker image prune -f

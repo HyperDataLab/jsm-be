@@ -109,13 +109,7 @@ volumes:
   redis_data_prod:
   storage_prod:
 
-# Định nghĩa mạng dùng chung (Shared Network) để các project khác (ví dụ: jsm_fe, sso_auth)
-# nếu chạy bằng Docker Compose khác có thể join vào mạng 'jsm_global_network' này 
-# bằng cách cấu hình:
-# networks:
-#   default:
-#     name: jsm_global_network
-#     external: true
+# Shared network for cross-service communication (e.g. jsm_fe, sso_auth)
 networks:
   jsm_global_network:
     name: jsm_global_network
