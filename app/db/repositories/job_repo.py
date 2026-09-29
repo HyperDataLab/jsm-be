@@ -15,9 +15,12 @@ class JobRepository(BaseRepository):
         if journal_id:
             query = query.where(filter=FieldFilter("journal_id", "==", str(journal_id)))
         total = int(query.count().get()[0][0].value)
-        docs = query.order_by("created_at", direction="DESCENDING").offset(
-            max(0, page - 1) * per_page
-        ).limit(per_page).stream()
+        docs = (
+            query.order_by("created_at", direction="DESCENDING")
+            .offset(max(0, page - 1) * per_page)
+            .limit(per_page)
+            .stream()
+        )
         return [DatabaseRecord(d.to_dict(), doc_id=d.id) for d in docs], total
 
     def get_latest_job_for_journal(self, journal_id: str) -> DatabaseRecord | None:

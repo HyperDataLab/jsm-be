@@ -206,9 +206,7 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
     print(
         f"  Target: {journals_count} random journals x {articles_per_journal} articles = {journals_count * articles_per_journal} total"
     )
-    print(
-        "  Backend: PyMuPDF4LLM Microservice (Port 8075) | Cloudinary | PostgreSQL"
-    )
+    print("  Backend: PyMuPDF4LLM Microservice (Port 8075) | Cloudinary | PostgreSQL")
     print(f"  Timestamp: {datetime.now(UTC).isoformat()}")
     print(
         f"{BOLD}================================================================================{RESET}"
@@ -557,9 +555,7 @@ def run_test_50_articles(journals_count: int = 5, articles_per_journal: int = 10
     print(
         f"{BOLD}Extractor Engine         :{RESET} PyMuPDF4LLM FastAPI Microservice ({settings.PDF_PARSER_URL})"
     )
-    print(
-        f"{BOLD}Database Target          :{RESET} PostgreSQL"
-    )
+    print(f"{BOLD}Database Target          :{RESET} PostgreSQL")
     print(
         f"{BOLD}========================================================================================================{RESET}\n"
     )

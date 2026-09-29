@@ -25,17 +25,13 @@ class JobArticleRepository(BaseRepository):
         )
         return int(query.get()[0][0].value)
 
-    def list_by_journal(
-        self, journal_id: str, status: str | None = None
-    ) -> list[DatabaseRecord]:
+    def list_by_journal(self, journal_id: str, status: str | None = None) -> list[DatabaseRecord]:
         query = self.collection.where(filter=FieldFilter("journal_id", "==", str(journal_id)))
         if status:
             query = query.where(filter=FieldFilter("status", "==", str(status)))
         return [DatabaseRecord(d.to_dict(), doc_id=d.id) for d in query.stream()]
 
-    def list_normalized_by_journal(
-        self, journal_id: str, limit: int = 15
-    ) -> list[DatabaseRecord]:
+    def list_normalized_by_journal(self, journal_id: str, limit: int = 15) -> list[DatabaseRecord]:
         query = (
             self.collection.where(filter=FieldFilter("journal_id", "==", str(journal_id)))
             .where(filter=FieldFilter("status", "==", "NORMALIZED"))

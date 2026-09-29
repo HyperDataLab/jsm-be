@@ -26,9 +26,7 @@ class JournalRepository(BaseRepository):
             return None
         return DatabaseRecord(docs[0].to_dict(), doc_id=docs[0].id)
 
-    def list_journals(
-        self, page: int = 1, per_page: int = 20
-    ) -> tuple[list[DatabaseRecord], int]:
+    def list_journals(self, page: int = 1, per_page: int = 20) -> tuple[list[DatabaseRecord], int]:
         total = self.count()
         # PostgreSQL ordering by title
         offset = (page - 1) * per_page

@@ -15,9 +15,7 @@ class EvaluationRepository(BaseRepository):
             query = self.collection.where(filter=FieldFilter("user_id", "==", str(user_id)))
             all_docs = [DatabaseRecord(d.to_dict(), doc_id=d.id) for d in query.stream()]
         else:
-            all_docs = [
-                DatabaseRecord(d.to_dict(), doc_id=d.id) for d in self.collection.stream()
-            ]
+            all_docs = [DatabaseRecord(d.to_dict(), doc_id=d.id) for d in self.collection.stream()]
 
         all_docs.sort(key=lambda d: str(d.get("created_at", "")), reverse=True)
         total = len(all_docs)
