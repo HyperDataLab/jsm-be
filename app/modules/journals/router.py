@@ -193,6 +193,11 @@ def get_local_journal(
     response_model=SuccessResponse[list[JournalConfigurationResponse]],
     summary="List all journal configurations",
 )
+@router.get(
+    "/configurations",
+    response_model=SuccessResponse[list[JournalConfigurationResponse]],
+    summary="List all journal configurations (alias)",
+)
 def list_journal_configurations(
     db: Session = Depends(get_db),
 ):
@@ -205,6 +210,12 @@ def list_journal_configurations(
     response_model=SuccessResponse[JournalConfigurationResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Create a new journal analysis configuration",
+)
+@router.post(
+    "/configurations",
+    response_model=SuccessResponse[JournalConfigurationResponse],
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new journal analysis configuration (alias)",
 )
 def create_journal_configuration(
     req: JournalConfigurationCreate,
@@ -219,6 +230,11 @@ def create_journal_configuration(
     response_model=SuccessResponse[JournalConfigurationResponse],
     summary="Get journal configuration details",
 )
+@router.get(
+    "/configurations/{config_id}",
+    response_model=SuccessResponse[JournalConfigurationResponse],
+    summary="Get journal configuration details (alias)",
+)
 def get_journal_configuration(
     config_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -231,6 +247,11 @@ def get_journal_configuration(
     "/journal-configurations/{config_id}",
     response_model=SuccessResponse[JournalConfigurationResponse],
     summary="Update a journal configuration",
+)
+@router.put(
+    "/configurations/{config_id}",
+    response_model=SuccessResponse[JournalConfigurationResponse],
+    summary="Update a journal configuration (alias)",
 )
 def update_journal_configuration(
     config_id: uuid.UUID,
@@ -246,6 +267,11 @@ def update_journal_configuration(
     response_model=SuccessResponse[None],
     summary="Delete a journal configuration",
 )
+@router.delete(
+    "/configurations/{config_id}",
+    response_model=SuccessResponse[None],
+    summary="Delete a journal configuration (alias)",
+)
 def delete_journal_configuration(
     config_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -260,6 +286,24 @@ def delete_journal_configuration(
     response_model=SuccessResponse[AnalysisJobResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Trigger analysis job for a journal configuration (Pipeline Stub)",
+)
+@router.post(
+    "/journal-configurations/{config_id}/trigger",
+    response_model=SuccessResponse[AnalysisJobResponse],
+    status_code=status.HTTP_201_CREATED,
+    summary="Trigger analysis job (alias)",
+)
+@router.post(
+    "/configurations/{config_id}/analyze",
+    response_model=SuccessResponse[AnalysisJobResponse],
+    status_code=status.HTTP_201_CREATED,
+    summary="Trigger analysis job (alias)",
+)
+@router.post(
+    "/configurations/{config_id}/trigger",
+    response_model=SuccessResponse[AnalysisJobResponse],
+    status_code=status.HTTP_201_CREATED,
+    summary="Trigger analysis job (alias)",
 )
 def trigger_analysis_job(
     config_id: uuid.UUID,

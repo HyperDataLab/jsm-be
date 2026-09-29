@@ -33,3 +33,8 @@ htmlcov/
 # OS
 .DS_Store
 Thumbs.db
+.codegraph/
+.agents/
+.hs.json
+.mcp.json
+AGENTS.md
