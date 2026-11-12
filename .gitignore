@@ -2,6 +2,7 @@
 .env
 .venv/
 .venv-desktop-build/
+.venv-desktop-build-*/
 venv/
 env/
 

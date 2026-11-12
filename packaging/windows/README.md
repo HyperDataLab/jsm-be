@@ -1,11 +1,19 @@
 # Windows desktop package
 
 Run `build-installer.ps1` from PowerShell on a Windows x64 build machine. The
-build machine needs Flutter for Windows, Python 3.12, and Inno Setup (`ISCC.exe`)
-on `PATH`. The script creates a temporary Python environment, freezes the local
-FastAPI sidecar with PyInstaller, builds Flutter in local-desktop mode, checks
-that no `.env` file reached the release folder, and creates
-`output/HyperDataLab-JSM-Setup.exe`.
+build machine needs Flutter for Windows, Python, and Inno Setup. The script
+creates a version-specific Python environment, freezes the local FastAPI
+sidecar with PyInstaller, builds Flutter in local-desktop mode, checks that no
+`.env` file reached the release folder, and creates
+`output/HyperDataLab-JSM-Setup.exe`. Pass explicit executable paths when the
+tools are installed but are not on `PATH`:
+
+```powershell
+.\packaging\windows\build-installer.ps1 `
+  -PythonExecutable 'C:\Path\To\Python\python.exe' `
+  -FlutterExecutable 'C:\Path\To\Flutter\bin\flutter.bat' `
+  -ISCCPath 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+```
 
 End users need no Docker, Python, Java, or Redis. The installer is per Windows
 user and the app starts its API sidecar on `127.0.0.1:8000`. SQLite, uploaded

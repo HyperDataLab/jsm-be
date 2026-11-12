@@ -1,22 +1,51 @@
 param(
     [switch]$SkipInstaller,
-    [string]$SnapshotArchive
+    [string]$SnapshotArchive,
+    [string]$PythonExecutable,
+    [string]$FlutterExecutable,
+    [string]$ISCCPath
 )
 
 $ErrorActionPreference = 'Stop'
 $BackendRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $WorkspaceRoot = (Resolve-Path (Join-Path $BackendRoot '..')).Path
 $FrontendRoot = Join-Path $WorkspaceRoot 'jsm-fe'
-$PythonEnv = Join-Path $BackendRoot '.venv-desktop-build'
-$PythonExe = Join-Path $PythonEnv 'Scripts\python.exe'
 $ReleaseDir = Join-Path $FrontendRoot 'build\windows\x64\runner\Release'
 $BundledBackend = Join-Path $ReleaseDir 'backend'
 
-if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
-    throw 'Packaging requires Python 3.12 on the build machine. End users will not need Python.'
+$BuildPython = $PythonExecutable
+if (-not $BuildPython) {
+    $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
+    if ($PythonCommand) {
+        $BuildPython = $PythonCommand.Source
+    } else {
+        $PythonLauncher = Get-Command py -ErrorAction SilentlyContinue
+        if ($PythonLauncher) {
+            $BuildPython = (& $PythonLauncher.Source -3.12 -c 'import sys; print(sys.executable)' | Select-Object -Last 1).Trim()
+            if ($LASTEXITCODE -ne 0) { throw 'Could not locate Python. Pass its path with -PythonExecutable.' }
+        }
+    }
+}
+
+if (-not $BuildPython) {
+    throw 'Python was not found. Pass its path with -PythonExecutable. End users will not need Python.'
+}
+$BuildPython = (Resolve-Path -LiteralPath $BuildPython).Path
+$PythonVersion = ((& $BuildPython -c 'import sys; print(sys.version_info.major, sys.version_info.minor)' | Select-Object -Last 1).Trim() -replace '\s+', '.')
+if ($LASTEXITCODE -ne 0) { throw 'Could not read the selected Python version.' }
+$PythonEnv = Join-Path $BackendRoot ".venv-desktop-build-$PythonVersion"
+$PythonExe = Join-Path $PythonEnv 'Scripts\python.exe'
+
+$FlutterExe = $FlutterExecutable
+if (-not $FlutterExe) {
+    $FlutterCommand = Get-Command flutter -ErrorAction SilentlyContinue
+    if ($FlutterCommand) { $FlutterExe = $FlutterCommand.Source }
+}
+if (-not $FlutterExe) {
+    throw 'Flutter was not found. Pass its path with -FlutterExecutable.'
 }
 if (-not (Test-Path -LiteralPath $PythonExe)) {
-    & py -3.12 -m venv $PythonEnv
+    & $BuildPython -m venv $PythonEnv
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the backend packaging environment.' }
 }
 & $PythonExe -m pip install --upgrade pip
@@ -34,11 +63,11 @@ try {
 
 Push-Location $FrontendRoot
 try {
-    & flutter clean
+    & $FlutterExe clean
     if ($LASTEXITCODE -ne 0) { throw 'Could not clean the Flutter build directory.' }
-    & flutter pub get
+    & $FlutterExe pub get
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Flutter release dependencies.' }
-    & flutter build windows --release --no-pub `
+    & $FlutterExe build windows --release --no-pub `
         --dart-define=JSM_LOCAL_DESKTOP=true `
         --dart-define=SSO_ISSUER_URL=https://auth-api.hyperdatalab.org `
         --dart-define=SSO_CLIENT_ID=researchpulse-ecosystem
@@ -87,11 +116,20 @@ foreach ($RuntimeName in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.d
 }
 
 if (-not $SkipInstaller) {
-    $Iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-    if (-not $Iscc) {
-        throw 'Install Inno Setup on the build machine or rerun with -SkipInstaller to prepare the app folder only.'
+    $InstallerCompiler = $ISCCPath
+    if (-not $InstallerCompiler) {
+        $IsccCommand = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+        if ($IsccCommand) {
+            $InstallerCompiler = $IsccCommand.Source
+        } else {
+            $DefaultIsccPath = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+            if (Test-Path -LiteralPath $DefaultIsccPath) { $InstallerCompiler = $DefaultIsccPath }
+        }
     }
-    & $Iscc.Source (Join-Path $PSScriptRoot 'installer.iss')
+    if (-not $InstallerCompiler) {
+        throw 'Inno Setup was not found. Pass its path with -ISCCPath or rerun with -SkipInstaller.'
+    }
+    & $InstallerCompiler (Join-Path $PSScriptRoot 'installer.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed to create the Windows installer.' }
 }
 
