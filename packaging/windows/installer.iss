@@ -6,10 +6,11 @@
 AppId={{CA9FD004-8381-43AB-9D12-6D0E2C7BAF65}
 AppName={#ProductName}
 AppVersion={#ProductVersion}
+UninstallDisplayName={#ProductName}
 DefaultDirName={localappdata}\Programs\HyperDataLab\JSM
 DefaultGroupName={#ProductName}
 OutputDir=output
-OutputBaseFilename=JSM-Setup-{#ProductVersion}
+OutputBaseFilename=JSM-Setup
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=lowest
