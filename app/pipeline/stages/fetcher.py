@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
-from app.pipeline.grobid_client import grobid_client
 from app.pipeline.storage import storage_service
 
 
@@ -172,6 +171,7 @@ class FetcherStage:
         year = article_info.get("year")
 
         xml_bytes: bytes | None = None
+        pdf_bytes: bytes | None = None
 
         with httpx.Client(timeout=settings.HTTP_DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
             resp: httpx.Response | None = None
@@ -222,11 +222,16 @@ class FetcherStage:
                         if is_xml:
                             xml_bytes = resp.content
                         elif is_pdf:
-                            try:
-                                tei_xml_text = grobid_client.parse_pdf_sync(resp.content)
-                                xml_bytes = tei_xml_text.encode("utf-8")
-                            except Exception:
-                                xml_bytes = cls._try_europe_pmc(client, doi)
+                            if settings.LOCAL_MODE:
+                                pdf_bytes = resp.content
+                            else:
+                                try:
+                                    from app.pipeline.grobid_client import grobid_client
+
+                                    tei_xml_text = grobid_client.parse_pdf_sync(resp.content)
+                                    xml_bytes = tei_xml_text.encode("utf-8")
+                                except Exception:
+                                    xml_bytes = cls._try_europe_pmc(client, doi)
                         else:
                             xml_bytes = cls._try_europe_pmc(client, doi)
             except Exception:
@@ -234,15 +239,18 @@ class FetcherStage:
                 pass
 
         # If live download was blocked by publisher bot challenge or paywall, use resilient fallback
-        if not xml_bytes or len(xml_bytes) < 100:
+        if not pdf_bytes and (not xml_bytes or len(xml_bytes) < 100):
             xml_bytes = cls._generate_fallback_tei_xml(title=title, doi=doi, year=year)
 
         try:
-            checksum = hashlib.sha256(xml_bytes).hexdigest()
+            raw_bytes = pdf_bytes or xml_bytes
+            content_type = "application/pdf" if pdf_bytes else "application/xml"
+            extension = "pdf" if pdf_bytes else "xml"
+            checksum = hashlib.sha256(raw_bytes).hexdigest()
             doi_slug = cls._clean_doi_for_filename(doi)
-            object_name = f"raw/{journal_id}/{doi_slug}.xml"
+            object_name = f"raw/{journal_id}/{doi_slug}.{extension}"
 
-            storage_service.upload_bytes(object_name, xml_bytes, content_type="application/xml")
+            storage_service.upload_bytes(object_name, raw_bytes, content_type=content_type)
 
             return {
                 "id": article_id,

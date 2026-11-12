@@ -124,11 +124,12 @@ def create_app() -> FastAPI:
         with db_factory() as db:
             # GROBID status
             grobid_alive = False
-            try:
-                r = httpx.get(f"{settings.GROBID_URL}/api/isalive", timeout=1.5)
-                grobid_alive = r.status_code == 200
-            except Exception:
-                pass
+            if not settings.LOCAL_MODE:
+                try:
+                    r = httpx.get(f"{settings.GROBID_URL}/api/isalive", timeout=1.5)
+                    grobid_alive = r.status_code == 200
+                except Exception:
+                    pass
 
             # MinIO stats
             minio_count = 0
