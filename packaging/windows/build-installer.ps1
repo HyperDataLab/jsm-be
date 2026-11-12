@@ -33,6 +33,10 @@ try {
 
 Push-Location $FrontendRoot
 try {
+    & flutter clean
+    if ($LASTEXITCODE -ne 0) { throw 'Could not clean the Flutter build directory.' }
+    & flutter pub get
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Flutter release dependencies.' }
     & flutter build windows --release --no-pub `
         --dart-define=JSM_LOCAL_DESKTOP=true `
         --dart-define=SSO_ISSUER_URL=https://auth-api.hyperdatalab.org `
@@ -54,7 +58,14 @@ if (Test-Path -LiteralPath $BundledBackend) {
     }
     Remove-Item -LiteralPath $ResolvedTarget -Recurse -Force
 }
-Copy-Item -LiteralPath $BackendDist -Destination $BundledBackend -Recurse
+New-Item -ItemType Directory -Path $BundledBackend -Force | Out-Null
+Copy-Item -Path (Join-Path $BackendDist '*') -Destination $BundledBackend -Recurse
+
+$BundledEnvFiles = Get-ChildItem -LiteralPath $ReleaseDir -Force -Recurse -File |
+    Where-Object { $_.Name -eq '.env' -or $_.Name.StartsWith('.env.') }
+if ($BundledEnvFiles) {
+    throw 'A .env file was found in the release folder. Refusing to package environment files.'
+}
 
 # Flutter's runner needs the Microsoft C++ runtime on clean Windows installs.
 $RuntimeSource = Join-Path $env:WINDIR 'System32'

@@ -1,6 +1,7 @@
 # Environment
 .env
 .venv/
+.venv-desktop-build/
 venv/
 env/
 
@@ -12,6 +13,7 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+packaging/windows/output/
 *.egg
 
 # IDE

@@ -3,6 +3,7 @@ FastAPI Application Entrypoint - System Journal Miner (Hyperdatalab).
 """
 
 import logging
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -47,6 +48,15 @@ def create_app() -> FastAPI:
         openapi_url="/openapi.json",
         lifespan=lifespan,
     )
+
+    local_data_lock = asyncio.Lock()
+
+    @app.middleware("http")
+    async def serialize_local_data_operations(request, call_next):
+        if settings.LOCAL_MODE:
+            async with local_data_lock:
+                return await call_next(request)
+        return await call_next(request)
 
     # ── CORS Middleware ───────────────────────────────────────────
     app.add_middleware(
