@@ -9,16 +9,20 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    JSON,
     String,
     Text,
+    Uuid,
 )
 from sqlalchemy import (
     Enum as SQLEnum,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+
+JSONType = JSON().with_variant(JSONB, "postgresql")
 
 
 class JobStatus(StrEnum):
@@ -32,11 +36,11 @@ class JobStatus(StrEnum):
 class Journal(Base):
     __tablename__ = "journals"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     openalex_id: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     issn_l: Mapped[str | None] = mapped_column(String(20), index=True, nullable=True)
-    issns: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    issns: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)
     publisher: Mapped[str | None] = mapped_column(String(255), nullable=True)
     homepage_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     works_count: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
@@ -62,9 +66,9 @@ class Journal(Base):
 class JournalConfiguration(Base):
     __tablename__ = "journal_configurations"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     journal_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("journals.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True), ForeignKey("journals.id", ondelete="CASCADE"), nullable=False
     )
 
     domain: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -72,7 +76,7 @@ class JournalConfiguration(Base):
     year_to: Mapped[int] = mapped_column(Integer, nullable=False, default=2025)
     target_articles: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
     reference_corpus_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    reference_corpus_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    reference_corpus_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(
@@ -92,12 +96,12 @@ class JournalConfiguration(Base):
 class AnalysisJob(Base):
     __tablename__ = "analysis_jobs"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     journal_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("journals.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True), ForeignKey("journals.id", ondelete="CASCADE"), nullable=False
     )
     configuration_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("journal_configurations.id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -145,15 +149,15 @@ class ArticleStatus(StrEnum):
 class JobArticle(Base):
     __tablename__ = "job_articles"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     job_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("analysis_jobs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     journal_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("journals.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
@@ -176,8 +180,8 @@ class JobArticle(Base):
     )
     raw_storage_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     checksum: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    parsed_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    normalized_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    parsed_data: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
+    normalized_data: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 

@@ -5,6 +5,9 @@ Uses pydantic-settings to provide type-safe, validated configuration
 with automatic .env file loading.
 """
 
+import os
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +27,9 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     API_PORT: int = 8000
+    LOCAL_MODE: bool = False
+    LOCAL_DATA_DIR: str | None = None
+    LOCAL_SESSION_DAYS: int = 7
 
     # ── 2. API Prefix ─────────────────────────────────────────────
     API_V1_PREFIX: str = "/api/v1"
@@ -73,6 +79,20 @@ class Settings(BaseSettings):
     @property
     def minio_prefix(self) -> str:
         return self.MINIO_PREFIX
+
+    @property
+    def local_data_dir(self) -> Path:
+        if self.LOCAL_DATA_DIR:
+            root = Path(self.LOCAL_DATA_DIR).expanduser()
+        else:
+            base = (
+                os.environ.get("LOCALAPPDATA")
+                or os.environ.get("XDG_DATA_HOME")
+                or (Path.home() / ".local" / "share")
+            )
+            root = Path(base) / "HyperDataLab" / "JSM"
+        root.mkdir(parents=True, exist_ok=True)
+        return root
 
     # ── 9. PDF to TEI-XML Extraction (GROBID) ─────────────────────
     GROBID_URL: str = "http://localhost:8070"

@@ -24,9 +24,17 @@ async def lifespan(app: FastAPI):
         from app.modules.users import models as _user_models  # noqa: F401
 
         Base.metadata.create_all(bind=get_engine())
+        if settings.LOCAL_MODE:
+            from app.pipeline.local_jobs import start_pending_jobs
+
+            start_pending_jobs()
     except Exception as e:
         logger.warning(f"Database table check warning: {e}")
     yield
+    if settings.LOCAL_MODE:
+        from app.pipeline.local_jobs import stop
+
+        stop()
 
 
 def create_app() -> FastAPI:

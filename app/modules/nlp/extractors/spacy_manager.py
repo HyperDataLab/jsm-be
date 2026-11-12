@@ -1,5 +1,7 @@
 import logging
 
+from app.core.config import settings
+
 logger = logging.getLogger(__name__)
 
 
@@ -28,6 +30,11 @@ class SpacyManager:
             try:
                 cls._nlp = spacy.load("en_core_web_sm", disable=["ner"])
             except OSError:
+                if settings.LOCAL_MODE:
+                    cls._nlp = spacy.blank("en")
+                    if "sentencizer" not in cls._nlp.pipe_names:
+                        cls._nlp.add_pipe("sentencizer")
+                    return cls._nlp
                 # Nếu chưa download model, thử download nhanh
                 try:
                     logger.info("Downloading en_core_web_sm model for spaCy...")

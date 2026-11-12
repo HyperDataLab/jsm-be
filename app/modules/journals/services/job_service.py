@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.common.exceptions.http_exceptions import NotFoundException
-from app.core.config import settings
 from app.modules.journals.models import (
     AnalysisJob,
     ArticleStatus,
@@ -15,8 +14,8 @@ from app.modules.journals.models import (
     JobStatus,
     JournalConfiguration,
 )
-from app.pipeline.queue import get_pipeline_queue
-from app.pipeline.runner import run_pipeline_for_job
+from app.core.offline import ensure_openalex_available
+from app.pipeline.queue import enqueue_pipeline_job
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +23,7 @@ logger = logging.getLogger(__name__)
 class JobService:
     @staticmethod
     def trigger_analysis(db: Session, config_id: uuid.UUID) -> AnalysisJob:
+        ensure_openalex_available()
         config = db.get(JournalConfiguration, config_id)
         if not config:
             raise NotFoundException(f"Configuration with ID {config_id} not found")
@@ -42,9 +42,8 @@ class JobService:
 
         # Enqueue into RQ analysis_pipeline queue
         try:
-            queue = get_pipeline_queue()
-            queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT)
-            logger.info(f"[JobService] Successfully enqueued job {job.id} to RQ analysis_pipeline")
+            enqueue_pipeline_job(str(job.id))
+            logger.info(f"[JobService] Enqueued analysis job {job.id}")
         except Exception as e:
             logger.error(
                 f"[JobService] Redis/RQ unavailable, executing pipeline asynchronously or fallback: {e}"
@@ -141,6 +140,7 @@ class JobService:
 
     @staticmethod
     def retry_failed_articles(db: Session, job_id: uuid.UUID) -> int:
+        ensure_openalex_available()
         job = JobService.get_job(db, job_id)
         stmt = select(JobArticle).where(
             JobArticle.job_id == job_id, JobArticle.status == ArticleStatus.FAILED
@@ -158,9 +158,8 @@ class JobService:
 
         # Re-enqueue pipeline runner with 2h timeout
         try:
-            queue = get_pipeline_queue()
-            queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT)
-            logger.info(f"[JobService] Successfully re-enqueued retry for job {job.id}")
+            enqueue_pipeline_job(str(job.id))
+            logger.info(f"[JobService] Re-enqueued retry for job {job.id}")
         except Exception as e:
             logger.error(f"[JobService] Enqueue retry error: {e}")
 
