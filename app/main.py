@@ -81,6 +81,7 @@ def create_app() -> FastAPI:
             "system": "System Journal Miner",
             "organization": "Hyperdatalab",
             "environment": settings.ENVIRONMENT,
+            "local_mode": settings.LOCAL_MODE,
             "version": "1.0.0",
         }
 

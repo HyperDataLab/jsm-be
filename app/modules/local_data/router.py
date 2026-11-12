@@ -17,6 +17,7 @@ from starlette.background import BackgroundTask
 from app.core.config import settings
 from app.core.database import get_engine
 from app.core.dependencies import get_current_user
+from app.pipeline.local_jobs import has_active_jobs
 
 router = APIRouter(prefix="/local-data", tags=["Local data"])
 _FORMAT = "jsm-local-data"
@@ -144,8 +145,11 @@ def import_local_data(
                 for name, metadata in declared_files.items():
                     if name not in package.namelist() or not isinstance(metadata, dict):
                         raise HTTPException(status_code=400, detail="Archive manifest is incomplete.")
-                    digest = hashlib.sha256(package.read(name)).hexdigest()
-                    if digest != metadata.get("sha256"):
+                    digest = hashlib.sha256()
+                    with package.open(name) as contents:
+                        for chunk in iter(lambda: contents.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                    if digest.hexdigest() != metadata.get("sha256"):
                         raise HTTPException(status_code=400, detail=f"Checksum failed: {name}")
 
                 database_member = staging / "database" / "jsm.sqlite3"
@@ -174,15 +178,22 @@ def import_local_data(
         if not integrity or integrity[0] != "ok" or not _REQUIRED_TABLES.issubset(tables):
             raise HTTPException(status_code=400, detail="The archive database is incomplete or damaged.")
 
+    if has_active_jobs():
+        raise HTTPException(
+            status_code=409,
+            detail="Wait for the current analysis job to finish before restoring a backup.",
+        )
+
         db_path = Path(get_engine().url.database)
-        timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        timestamp = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{os.urandom(3).hex()}"
         database_backup = root / f"jsm.sqlite3.backup-{timestamp}"
         raw_root = root / "raw"
         raw_backup = root / f"raw.backup-{timestamp}"
         engine = get_engine()
         engine.dispose()
         try:
-            shutil.copy2(db_path, database_backup)
+            with sqlite3.connect(db_path) as source, sqlite3.connect(database_backup) as destination:
+                source.backup(destination)
             os.replace(staging / "database" / "jsm.sqlite3", db_path)
             if raw_root.exists():
                 os.replace(raw_root, raw_backup)
@@ -191,6 +202,9 @@ def import_local_data(
                 os.replace(incoming_raw, raw_root)
             else:
                 raw_root.mkdir(parents=True, exist_ok=True)
+            from app.pipeline.local_jobs import start_pending_jobs
+
+            start_pending_jobs()
         except Exception:
             if database_backup.exists():
                 os.replace(database_backup, db_path)

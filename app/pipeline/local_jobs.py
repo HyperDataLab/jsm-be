@@ -5,6 +5,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 
 from app.core.database import get_session_factory
+from app.core.offline import ensure_openalex_available
 from app.modules.journals.models import AnalysisJob, JobStatus
 from app.pipeline.runner import run_pipeline_for_job
 
@@ -33,6 +34,19 @@ def start_pending_jobs() -> None:
     """Resume work records left pending or running by the previous launch."""
     factory = get_session_factory()
     with factory() as db:
+        has_pending = db.query(AnalysisJob.id).filter(
+            AnalysisJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING])
+        ).first()
+    if not has_pending:
+        return
+
+    try:
+        ensure_openalex_available()
+    except Exception:
+        logger.info("Keeping pending analysis jobs queued until Internet is available")
+        return
+
+    with factory() as db:
         interrupted = db.query(AnalysisJob).filter(AnalysisJob.status == JobStatus.RUNNING).all()
         for job in interrupted:
             job.status = JobStatus.PENDING
@@ -45,6 +59,11 @@ def start_pending_jobs() -> None:
         enqueue(job_id)
     if job_ids:
         logger.info("Resumed %d local analysis jobs", len(job_ids))
+
+
+def has_active_jobs() -> bool:
+    with _lock:
+        return any(not future.done() for future in _active.values())
 
 
 def stop() -> None:
