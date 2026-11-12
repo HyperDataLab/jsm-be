@@ -56,6 +56,11 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
     If the SSO server is reachable and recognizes the token, returns user profile.
     Falls back to decoding token claims for development/mock/offline testing.
     """
+    # A valid local desktop token is self-contained and must not call SSO.
+    payload = decode_token(token)
+    if payload and payload.get("token_use") == "local_session":
+        return payload
+
     # 1. Try Central SSO userinfo endpoint if configured
     if settings.SSO_ISSUER_URL:
         userinfo_url = f"{settings.SSO_ISSUER_URL.rstrip('/')}/api/v1/oidc/userinfo"
@@ -73,10 +78,6 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
             logger.debug(f"SSO endpoint call unreachable or error: {e}. Attempting fallback.")
 
     # Desktop mode accepts only a locally signed session minted after SSO.
-    payload = decode_token(token)
-    if payload and payload.get("token_use") == "local_session":
-        return payload
-
     if settings.LOCAL_MODE:
         raise UnauthorizedException(detail="Central SSO login is required while online.")
 
