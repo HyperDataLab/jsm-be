@@ -1,6 +1,8 @@
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
+from app.core.offline import ensure_openalex_available
+
 from app.modules.nlp.schemas.article_features import ArticleFeatures
 from app.modules.nlp.schemas.normalized_article import NormalizedArticle
 from app.modules.nlp.schemas.style_profile import StyleProfile
@@ -31,6 +33,7 @@ class BuildProfileRequest(BaseModel):
     description="Nhận NormalizedArticle từ Member 2 và trả về ArticleFeatures (độ dài câu phân vị P10..P90, voice, stance, bundles, rhetorical moves).",
 )
 def extract_article_features(article: NormalizedArticle) -> ArticleFeatures:
+    ensure_openalex_available()
     try:
         return FeatureExtractorService.extract_features(article)
     except Exception as e:
@@ -47,6 +50,7 @@ def extract_article_features(article: NormalizedArticle) -> ArticleFeatures:
     description="Tổng hợp đặc trưng từ tập bài báo, tính Log-Likelihood, Log-Ratio, lọc nhiễu chủ đề, trích xuất Exemplars kèm DOI phục vụ Member 4.",
 )
 def build_journal_style_profile(request: BuildProfileRequest) -> StyleProfile:
+    ensure_openalex_available()
     if not request.articles:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

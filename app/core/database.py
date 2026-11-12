@@ -24,13 +24,28 @@ def get_engine() -> Engine:
     """Return the database engine, creating it on first call."""
     global _engine
     if _engine is None:
-        _engine = create_engine(
-            settings.DATABASE_URL,
-            pool_pre_ping=True,
-            pool_size=10,
-            max_overflow=20,
-            echo=settings.DEBUG,
-        )
+        database_url = settings.DATABASE_URL
+        if settings.LOCAL_MODE:
+            db_path = settings.local_data_dir / "db" / "jsm.sqlite3"
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            database_url = f"sqlite:///{db_path.as_posix()}"
+
+        options = {"echo": settings.DEBUG}
+        if database_url.startswith("sqlite"):
+            options["connect_args"] = {"check_same_thread": False, "timeout": 30}
+        else:
+            options.update(pool_pre_ping=True, pool_size=10, max_overflow=20)
+
+        _engine = create_engine(database_url, **options)
+        if database_url.startswith("sqlite"):
+            from sqlalchemy import event
+
+            @event.listens_for(_engine, "connect")
+            def _enable_sqlite_pragmas(connection, _record):
+                cursor = connection.cursor()
+                cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.close()
     return _engine
 
 

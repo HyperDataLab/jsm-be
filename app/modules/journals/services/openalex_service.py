@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.offline import ensure_openalex_available
 from app.modules.journals.models import AnalysisJob, JobStatus, Journal, JournalConfiguration
 from app.modules.journals.schemas import (
     AnalysisStatus,
@@ -19,6 +20,7 @@ class OpenAlexService:
         page: int = 1,
         per_page: int = 20,
     ) -> OpenAlexSearchResponse:
+        ensure_openalex_available()
         url = f"{settings.OPENALEX_BASE_URL}/sources"
         params: dict[str, str | int] = {
             "filter": "type:journal",

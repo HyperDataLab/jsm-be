@@ -1,13 +1,24 @@
+import io
+import re
+
 from bs4 import BeautifulSoup
+from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
-from app.pipeline.grobid_client import grobid_client
 from app.pipeline.storage import storage_service
 
 
 class ParserStage:
+    _heading_pattern = re.compile(
+        r"^(?:(?:\d+(?:\.\d+)*|[IVX]+)[.)]?\s+)?"
+        r"(abstract|introduction|background|related work|literature review|"
+        r"materials and methods|methodology|methods|results?|discussion|"
+        r"limitations?|conclusion|acknowledg(?:e)?ments|references)\s*:?[.]?$",
+        re.IGNORECASE,
+    )
+
     @classmethod
     def clean_text(cls, text: str) -> str:
         import re
@@ -73,6 +84,45 @@ class ParserStage:
         return sections
 
     @classmethod
+    def parse_pdf_structure(cls, pdf_bytes: bytes) -> list[dict]:
+        """Extract headings and paragraphs with the bundled native PDF parser."""
+        reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
+        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        if not text.strip():
+            return []
+
+        sections: list[dict] = []
+        section_title = "Main Content"
+        paragraphs: list[str] = []
+        current_lines: list[str] = []
+
+        def flush_paragraph() -> None:
+            paragraph = cls.clean_text(" ".join(current_lines))
+            current_lines.clear()
+            if len(paragraph) > 20:
+                paragraphs.append(paragraph)
+
+        def flush_section() -> None:
+            flush_paragraph()
+            if paragraphs:
+                sections.append({"title": section_title, "paragraphs": paragraphs.copy()})
+                paragraphs.clear()
+
+        for raw_line in text.splitlines():
+            line = re.sub(r"\s+", " ", raw_line).strip()
+            if not line:
+                flush_paragraph()
+                continue
+            if cls._heading_pattern.match(line) and len(line) < 100:
+                flush_section()
+                section_title = re.sub(r"^(?:\d+(?:\.\d+)*|[IVX]+)[.)]?\s+", "", line)
+                continue
+            current_lines.append(line)
+
+        flush_section()
+        return sections
+
+    @classmethod
     def run(
         cls,
         db: Session,
@@ -108,17 +158,9 @@ class ParserStage:
                     b"<?xml"
                 ):
                     xml_data = raw_bytes.decode("utf-8", errors="ignore")
+                    sections = cls.parse_xml_structure(xml_data)
                 else:
-                    # Fallback for any legacy PDF
-                    try:
-                        xml_data = grobid_client.parse_pdf_sync(raw_bytes)
-                    except Exception as ge:
-                        article.status = ArticleStatus.FAILED
-                        article.error_message = f"GROBID Parsing error: {str(ge)}"
-                        db.commit()
-                        continue
-
-                sections = cls.parse_xml_structure(xml_data)
+                    sections = cls.parse_pdf_structure(raw_bytes)
                 if sections:
                     article.status = ArticleStatus.PARSED
                     article.parsed_data = {"sections": sections}
@@ -126,7 +168,7 @@ class ParserStage:
                     parsed_count += 1
                 else:
                     article.status = ArticleStatus.FAILED
-                    article.error_message = "No valid textual sections could be parsed from XML"
+                    article.error_message = "No readable text sections found in the source document"
             except Exception as e:
                 article.status = ArticleStatus.FAILED
                 article.error_message = f"Parser error: {str(e)}"

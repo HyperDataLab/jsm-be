@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import get_session_factory
+from app.core.offline import ensure_openalex_available
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle, JobStatus
 from app.pipeline.stages.fetcher import FetcherStage
 from app.pipeline.stages.harvester import HarvesterStage
@@ -30,6 +31,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         db.commit()
 
         # 1. HARVESTER: Harvest initial batch
+        ensure_openalex_available()
         print("[PipelineRunner] Stage 1: Harvesting metadata...")
         h_count = HarvesterStage.run(db, job)
         db.refresh(job)
@@ -93,6 +95,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
             # If queue is empty / short, and budget allows, harvest substitute slice from OpenAlex
             if len(batch) < needed and not is_exhausted and total_harvested < max_budget:
+                ensure_openalex_available()
                 harvest_needed = needed - len(batch)
                 new_articles, seen_dois, openalex_page, is_exhausted = HarvesterStage.harvest_batch(
                     db=db,
@@ -120,6 +123,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             # 2. FETCHER for this batch
             job.current_step = f"FETCHING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"
             db.commit()
+            ensure_openalex_available()
             f_count = FetcherStage.run(db, job, articles=batch, max_workers=concurrency)
             total_fetched += f_count
 

@@ -56,6 +56,11 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
     If the SSO server is reachable and recognizes the token, returns user profile.
     Falls back to decoding token claims for development/mock/offline testing.
     """
+    # A valid local desktop token is self-contained and must not call SSO.
+    payload = decode_token(token)
+    if payload and payload.get("token_use") == "local_session":
+        return payload
+
     # 1. Try Central SSO userinfo endpoint if configured
     if settings.SSO_ISSUER_URL:
         userinfo_url = f"{settings.SSO_ISSUER_URL.rstrip('/')}/api/v1/oidc/userinfo"
@@ -72,12 +77,11 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
         except Exception as e:
             logger.debug(f"SSO endpoint call unreachable or error: {e}. Attempting fallback.")
 
-    # 2. Try decoding token as JWT with local SECRET_KEY
-    payload = decode_token(token)
-    if payload:
-        return payload
+    # Desktop mode accepts only a locally signed session minted after SSO.
+    if settings.LOCAL_MODE:
+        raise UnauthorizedException(detail="Central SSO login is required while online.")
 
-    # 3. Fallback for testing/mock environments (decode unverified JWT claims)
+    # Development/test compatibility outside the installed desktop build.
     try:
         unverified = jwt.decode(token, options={"verify_signature": False})
         if "email" in unverified or "sub" in unverified:
@@ -86,6 +90,19 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
         pass
 
     raise UnauthorizedException(detail="Không thể xác thực token người dùng.")
+
+
+def fetch_online_sso_user_profile(token: str) -> dict[str, Any]:
+    """Validate a Central SSO token without accepting a cached local token."""
+    userinfo_url = f"{settings.SSO_ISSUER_URL.rstrip('/')}/api/v1/oidc/userinfo"
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            response = client.get(userinfo_url, headers={"Authorization": f"Bearer {token}"})
+        if response.status_code == 200 and isinstance(response.json(), dict):
+            return response.json()
+    except Exception as exc:
+        logger.info("Central SSO userinfo could not be reached: %s", exc)
+    raise UnauthorizedException(detail="Central SSO login is required while online.")
 
 
 def resolve_role_from_sso(profile: dict[str, Any]) -> str:
@@ -129,16 +146,8 @@ def resolve_role_from_sso(profile: dict[str, Any]) -> str:
     return "USER"
 
 
-def get_current_user(
-    token: str = Depends(get_token_from_header),
-    db: Session = Depends(get_db),
-) -> User:
-    """
-    Authenticate the user via SSO token, synchronize user record to the
-    database, update their role based on group permissions, and return the User model.
-    """
-    profile = fetch_sso_user_profile(token)
-
+def sync_user_profile(profile: dict[str, Any], db: Session) -> User:
+    """Create or update the local mirror of a profile validated by Central SSO."""
     email = profile.get("email")
     if not email:
         sub = profile.get("sub") or profile.get("id")
@@ -184,6 +193,14 @@ def get_current_user(
         raise ForbiddenException(detail="Tài khoản này đã bị vô hiệu hóa trong hệ thống.")
 
     return user
+
+
+def get_current_user(
+    token: str = Depends(get_token_from_header),
+    db: Session = Depends(get_db),
+) -> User:
+    """Validate the bearer token and synchronize its effective SSO role."""
+    return sync_user_profile(fetch_sso_user_profile(token), db)
 
 
 def get_optional_current_user(
