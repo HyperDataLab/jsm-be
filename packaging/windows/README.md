@@ -5,8 +5,8 @@ build machine needs Flutter for Windows, Python, and Inno Setup. The script
 creates a version-specific Python environment, freezes the local FastAPI
 sidecar with PyInstaller, builds Flutter in local-desktop mode, checks that no
 `.env` file reached the release folder, and creates
-`output/HyperDataLab-JSM-Setup.exe`. Pass explicit executable paths when the
-tools are installed but are not on `PATH`:
+`output/JSM-Setup-[version].exe` using `ProductVersion` from `installer.iss`.
+Pass explicit executable paths when the tools are installed but are not on `PATH`:
 
 ```powershell
 .\packaging\windows\build-installer.ps1 `
