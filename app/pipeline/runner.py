@@ -123,6 +123,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             # 2. FETCHER for this batch
             job.current_step = f"FETCHING_BATCH_{batch_num} ({clean_count}/{target_count} clean)"
             db.commit()
+            ensure_openalex_available()
             f_count = FetcherStage.run(db, job, articles=batch, max_workers=concurrency)
             total_fetched += f_count
 
