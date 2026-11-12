@@ -41,7 +41,10 @@ def _seed_first_run() -> None:
 
 def _stop_when_parent_exits(server: uvicorn.Server, parent_pid: int) -> None:
     if os.name == "nt":
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        win_dll = getattr(ctypes, "WinDLL", None)
+        if win_dll is None:
+            raise RuntimeError("ctypes.WinDLL is unavailable on Windows")
+        kernel32 = win_dll("kernel32", use_last_error=True)
         kernel32.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
         kernel32.OpenProcess.restype = ctypes.c_void_p
         kernel32.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
