@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.common.exceptions.http_exceptions import NotFoundException
 from app.core.config import settings
+from app.core.offline import ensure_openalex_available
 from app.modules.journals.models import (
     AnalysisJob,
     ArticleStatus,
@@ -15,7 +16,6 @@ from app.modules.journals.models import (
     JobStatus,
     JournalConfiguration,
 )
-from app.core.offline import ensure_openalex_available
 from app.pipeline.queue import enqueue_pipeline_job, get_pipeline_queue
 from app.pipeline.runner import run_pipeline_for_job
 

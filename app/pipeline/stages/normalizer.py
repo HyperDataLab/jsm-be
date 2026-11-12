@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
 
+
 class NormalizerStage:
     @classmethod
     def map_section_type(cls, title: str) -> str:
