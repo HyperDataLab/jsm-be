@@ -56,7 +56,7 @@ def create_snapshot(source: Path, output: Path) -> None:
                 raise ValueError(f"Archive checksum failed: {name}")
 
         if output.exists():
-            shutil.rmtree(output)
+            raise ValueError(f"Snapshot output already exists: {output}")
         database_dir = output / "database"
         database_dir.mkdir(parents=True)
         with archive.open("database/jsm.sqlite3") as source_db:
