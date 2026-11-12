@@ -16,7 +16,9 @@ from starlette.background import BackgroundTask
 
 from app.core.config import settings
 from app.core.database import get_engine
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_token_from_header
+from app.core.exceptions import UnauthorizedException
+from app.core.security import decode_token
 from app.pipeline.local_jobs import has_active_jobs
 
 router = APIRouter(prefix="/local-data", tags=["Local data"])
@@ -38,6 +40,13 @@ def _require_local_mode() -> Path:
     return settings.local_data_dir
 
 
+def _require_local_session(token: str = Depends(get_token_from_header)) -> dict:
+    payload = decode_token(token)
+    if not payload or payload.get("token_use") != "local_session":
+        raise UnauthorizedException(detail="A valid local session is required.")
+    return payload
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -47,7 +56,7 @@ def _sha256(path: Path) -> str:
 
 
 @router.get("/export")
-def export_local_data(_current_user=Depends(get_current_user)):
+def export_local_data(_current_user=Depends(_require_local_session)):
     root = _require_local_mode()
     db_path = Path(get_engine().url.database)
     if not db_path.is_file():
@@ -103,7 +112,7 @@ def export_local_data(_current_user=Depends(get_current_user)):
 def import_local_data(
     archive_file: UploadFile = File(...),
     replace_existing: bool = Form(...),
-    _current_user=Depends(get_current_user),
+    _current_user=Depends(_require_local_session),
 ):
     """Restore a versioned export. Existing data is retained as a backup."""
     root = _require_local_mode()

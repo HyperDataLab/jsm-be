@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.common.exceptions.http_exceptions import NotFoundException
+from app.core.config import settings
 from app.modules.journals.models import (
     AnalysisJob,
     ArticleStatus,
@@ -15,7 +16,8 @@ from app.modules.journals.models import (
     JournalConfiguration,
 )
 from app.core.offline import ensure_openalex_available
-from app.pipeline.queue import enqueue_pipeline_job
+from app.pipeline.queue import enqueue_pipeline_job, get_pipeline_queue
+from app.pipeline.runner import run_pipeline_for_job
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +44,12 @@ class JobService:
 
         # Enqueue into RQ analysis_pipeline queue
         try:
-            enqueue_pipeline_job(str(job.id))
+            if settings.LOCAL_MODE:
+                enqueue_pipeline_job(str(job.id))
+            else:
+                get_pipeline_queue().enqueue(
+                    run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT
+                )
             logger.info(f"[JobService] Enqueued analysis job {job.id}")
         except Exception as e:
             logger.error(
@@ -158,7 +165,12 @@ class JobService:
 
         # Re-enqueue pipeline runner with 2h timeout
         try:
-            enqueue_pipeline_job(str(job.id))
+            if settings.LOCAL_MODE:
+                enqueue_pipeline_job(str(job.id))
+            else:
+                get_pipeline_queue().enqueue(
+                    run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT
+                )
             logger.info(f"[JobService] Re-enqueued retry for job {job.id}")
         except Exception as e:
             logger.error(f"[JobService] Enqueue retry error: {e}")

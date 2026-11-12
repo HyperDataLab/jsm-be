@@ -2,8 +2,8 @@
 FastAPI Application Entrypoint - System Journal Miner (Hyperdatalab).
 """
 
-import logging
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
