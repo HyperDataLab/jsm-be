@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.common.responses.response import SuccessResponse
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, get_optional_current_user
+from app.core.offline import ensure_openalex_available
 from app.modules.student.schemas import (
     EvaluationDetailSchema,
     EvaluationHistoryResponseSchema,
@@ -68,6 +69,7 @@ async def check_student_manuscript(
     Check student manuscript against target journal style profile.
     Saves a persistent evaluation result snapshot if user is authenticated.
     """
+    ensure_openalex_available()
     file_bytes = await file.read()
     is_include_exemplars = str(include_exemplars).strip().lower() in ("true", "1", "yes")
 
@@ -95,6 +97,7 @@ async def check_student_manuscript_stream(
     Check student manuscript and yield Server-Sent Events (SSE) for pipeline progress.
     Saves a persistent evaluation result snapshot if user is authenticated.
     """
+    ensure_openalex_available()
     file_bytes = await file.read()
     is_include_exemplars = str(include_exemplars).strip().lower() in ("true", "1", "yes")
     user_id = current_user.id if current_user else None
@@ -213,6 +216,7 @@ async def get_journal_recommendations(
     Generate ranked journal recommendations strictly against journals available in our database.
     Can either parse a new uploaded manuscript file or reuse features from a previous evaluation.
     """
+    ensure_openalex_available()
     file_bytes = None
     filename = None
     if file:

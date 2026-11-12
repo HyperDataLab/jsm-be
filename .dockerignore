@@ -1,0 +1,23 @@
+# Git and local tooling
+.git/
+.codegraph/
+.agents/
+.claude/
+.codex/
+
+# Local Python environments and caches
+.venv/
+.uv-cache/
+.uv-python/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+
+# Local secrets (Compose still reads .env through env_file)
+.env
+.env.*
+!.env.example
+
+# Windows-only packaging is not used by the Linux container
+packaging/windows/

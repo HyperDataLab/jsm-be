@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException, status
 
 from app.common.responses.response import SuccessResponse
+from app.core.offline import ensure_openalex_available
 from app.modules.rhetorical_moves.schemas import (
     BatchPredictionRequest,
     BatchPredictionResult,
@@ -24,6 +25,7 @@ router = APIRouter(prefix="/rhetorical-moves", tags=["Rhetorical Move AI Classif
 def predict_single_sentence(
     request: SinglePredictionRequest,
 ) -> SuccessResponse[MovePredictionResult]:
+    ensure_openalex_available()
     try:
         service = RhetoricalMoveService.get_instance()
         result = service.predict_single(request.text)
@@ -44,6 +46,7 @@ def predict_single_sentence(
 def predict_batch_sentences(
     request: BatchPredictionRequest,
 ) -> SuccessResponse[BatchPredictionResult]:
+    ensure_openalex_available()
     if not request.sentences:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -2,6 +2,7 @@
 FastAPI Application Entrypoint - System Journal Miner (Hyperdatalab).
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -24,9 +25,17 @@ async def lifespan(app: FastAPI):
         from app.modules.users import models as _user_models  # noqa: F401
 
         Base.metadata.create_all(bind=get_engine())
+        if settings.LOCAL_MODE:
+            from app.pipeline.local_jobs import start_pending_jobs
+
+            start_pending_jobs()
     except Exception as e:
         logger.warning(f"Database table check warning: {e}")
     yield
+    if settings.LOCAL_MODE:
+        from app.pipeline.local_jobs import stop
+
+        stop()
 
 
 def create_app() -> FastAPI:
@@ -39,6 +48,15 @@ def create_app() -> FastAPI:
         openapi_url="/openapi.json",
         lifespan=lifespan,
     )
+
+    local_data_lock = asyncio.Lock()
+
+    @app.middleware("http")
+    async def serialize_local_data_operations(request, call_next):
+        if settings.LOCAL_MODE:
+            async with local_data_lock:
+                return await call_next(request)
+        return await call_next(request)
 
     # ── CORS Middleware ───────────────────────────────────────────
     app.add_middleware(
@@ -63,6 +81,7 @@ def create_app() -> FastAPI:
             "system": "System Journal Miner",
             "organization": "Hyperdatalab",
             "environment": settings.ENVIRONMENT,
+            "local_mode": settings.LOCAL_MODE,
             "version": "1.0.0",
         }
 
@@ -105,11 +124,12 @@ def create_app() -> FastAPI:
         with db_factory() as db:
             # GROBID status
             grobid_alive = False
-            try:
-                r = httpx.get(f"{settings.GROBID_URL}/api/isalive", timeout=1.5)
-                grobid_alive = r.status_code == 200
-            except Exception:
-                pass
+            if not settings.LOCAL_MODE:
+                try:
+                    r = httpx.get(f"{settings.GROBID_URL}/api/isalive", timeout=1.5)
+                    grobid_alive = r.status_code == 200
+                except Exception:
+                    pass
 
             # MinIO stats
             minio_count = 0

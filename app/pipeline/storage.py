@@ -1,5 +1,6 @@
 import io
 import os
+from pathlib import Path
 
 from minio import Minio
 
@@ -10,11 +11,16 @@ class StorageService:
     def __init__(self):
         self.endpoint = settings.MINIO_ENDPOINT
         self.bucket = getattr(settings, "MINIO_BUCKET_NAME", "jsm-articles")
-        self.use_minio = True
-        self.local_root = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage", "raw"
+        self.use_minio = not settings.LOCAL_MODE
+        self.local_root = str(
+            settings.local_data_dir / "raw"
+            if settings.LOCAL_MODE
+            else Path(__file__).resolve().parents[2] / "storage" / "raw"
         )
         os.makedirs(self.local_root, exist_ok=True)
+        if settings.LOCAL_MODE:
+            self.client = None
+            return
         try:
             self.client = Minio(
                 self.endpoint,
@@ -52,7 +58,7 @@ class StorageService:
                 print(f"[StorageService] MinIO upload error: {e}, falling back to local disk")
 
         # Local disk fallback
-        local_path = os.path.join(self.local_root, object_name.replace("/", os.sep))
+        local_path = self._local_path(object_name)
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
         with open(local_path, "wb") as f:
             f.write(data)
@@ -67,7 +73,7 @@ class StorageService:
                 pass
 
         # Local disk fallback
-        local_path = os.path.join(self.local_root, object_name.replace("/", os.sep))
+        local_path = self._local_path(object_name)
         with open(local_path, "rb") as f:
             return f.read()
 
@@ -78,7 +84,7 @@ class StorageService:
             except Exception as e:
                 print(f"[StorageService] Error deleting MinIO object {object_name}: {e}")
         if hasattr(self, "local_root"):
-            local_path = os.path.join(self.local_root, object_name.replace("/", os.sep))
+            local_path = self._local_path(object_name)
             if os.path.exists(local_path):
                 try:
                     os.remove(local_path)
@@ -97,6 +103,13 @@ class StorageService:
             except Exception as e:
                 print(f"[StorageService] Error cleaning prefix {prefix}: {e}")
         return count
+
+    def _local_path(self, object_name: str) -> str:
+        root = Path(self.local_root).resolve()
+        path = (root / object_name.replace("\\", "/")).resolve()
+        if path != root and root not in path.parents:
+            raise ValueError("Storage object path escapes the local data directory")
+        return str(path)
 
 
 storage_service = StorageService()

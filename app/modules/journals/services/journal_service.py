@@ -4,6 +4,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.common.exceptions.http_exceptions import BadRequestException, NotFoundException
+from app.core.config import settings
+from app.core.offline import ensure_openalex_available
 from app.modules.journals.models import Journal, JournalConfiguration
 from app.modules.journals.schemas import (
     JournalConfigurationCreate,
@@ -37,9 +39,9 @@ class JournalService:
         cited_by_count = req.cited_by_count
         if (works_count == 0 or cited_by_count == 0) and req.issn_l:
             try:
+                if settings.LOCAL_MODE:
+                    ensure_openalex_available()
                 import httpx
-
-                from app.core.config import settings
 
                 url = f"https://api.openalex.org/sources?filter=issn:{req.issn_l}&mailto={settings.OPENALEX_EMAIL}"
                 r = httpx.get(url, timeout=4.0)
