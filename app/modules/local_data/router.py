@@ -55,9 +55,35 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _sqlite_backup(source_path: Path, destination_path: Path) -> None:
+    source = sqlite3.connect(source_path)
+    destination = sqlite3.connect(destination_path)
+    try:
+        source.backup(destination)
+    finally:
+        destination.close()
+        source.close()
+
+
+def _add_file_to_archive(archive: zipfile.ZipFile, path: Path, name: str) -> dict[str, object]:
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as source, archive.open(name, "w") as destination:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            destination.write(chunk)
+            digest.update(chunk)
+            size += len(chunk)
+    return {"sha256": digest.hexdigest(), "size": size}
+
+
 @router.get("/export")
 def export_local_data(_current_user=Depends(_require_local_session)):
     root = _require_local_mode()
+    if has_active_jobs():
+        raise HTTPException(
+            status_code=409,
+            detail="Wait for the current analysis job to finish before exporting a backup.",
+        )
     db_path = Path(get_engine().url.database)
     if not db_path.is_file():
         raise HTTPException(status_code=404, detail="Local database has not been created")
@@ -68,8 +94,7 @@ def export_local_data(_current_user=Depends(_require_local_session)):
     staged_db = export_path.with_suffix(".sqlite3")
     files: dict[str, dict[str, object]] = {}
     try:
-        with sqlite3.connect(db_path) as source, sqlite3.connect(staged_db) as destination:
-            source.backup(destination)
+        _sqlite_backup(db_path, staged_db)
         files["database/jsm.sqlite3"] = {
             "sha256": _sha256(staged_db),
             "size": staged_db.stat().st_size,
@@ -85,8 +110,7 @@ def export_local_data(_current_user=Depends(_require_local_session)):
             for path in raw_files:
                 relative = path.relative_to(raw_root).as_posix()
                 archive_name = f"raw/{relative}"
-                files[archive_name] = {"sha256": _sha256(path), "size": path.stat().st_size}
-                archive.write(path, archive_name)
+                files[archive_name] = _add_file_to_archive(archive, path, archive_name)
             manifest = {
                 "format": _FORMAT,
                 "version": _VERSION,
@@ -131,6 +155,9 @@ def import_local_data(
         try:
             with zipfile.ZipFile(uploaded) as package:
                 members = package.infolist()
+                member_names = [member.filename for member in members]
+                if len(member_names) != len(set(member_names)):
+                    raise HTTPException(status_code=400, detail="Duplicate archive paths are not allowed.")
                 total_size = sum(member.file_size for member in members)
                 if total_size > 5 * 1024**3:
                     raise HTTPException(status_code=413, detail="The data archive is too large.")
@@ -150,15 +177,19 @@ def import_local_data(
                 declared_files = manifest.get("files")
                 if not isinstance(declared_files, dict):
                     raise HTTPException(status_code=400, detail="Archive manifest is invalid.")
+                if set(declared_files) != set(member_names) - {"manifest.json"}:
+                    raise HTTPException(status_code=400, detail="Archive manifest does not match its files.")
 
                 for name, metadata in declared_files.items():
                     if name not in package.namelist() or not isinstance(metadata, dict):
                         raise HTTPException(status_code=400, detail="Archive manifest is incomplete.")
                     digest = hashlib.sha256()
+                    size = 0
                     with package.open(name) as contents:
                         for chunk in iter(lambda: contents.read(1024 * 1024), b""):
                             digest.update(chunk)
-                    if digest.hexdigest() != metadata.get("sha256"):
+                            size += len(chunk)
+                    if digest.hexdigest() != metadata.get("sha256") or size != metadata.get("size"):
                         raise HTTPException(status_code=400, detail=f"Checksum failed: {name}")
 
                 database_member = staging / "database" / "jsm.sqlite3"
@@ -176,7 +207,8 @@ def import_local_data(
         except (KeyError, json.JSONDecodeError) as exc:
             raise HTTPException(status_code=400, detail="Archive manifest or database is missing.") from exc
 
-        with sqlite3.connect(staging / "database" / "jsm.sqlite3") as candidate:
+        candidate = sqlite3.connect(staging / "database" / "jsm.sqlite3")
+        try:
             integrity = candidate.execute("PRAGMA integrity_check").fetchone()
             tables = {
                 row[0]
@@ -184,6 +216,8 @@ def import_local_data(
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
+        finally:
+            candidate.close()
         if not integrity or integrity[0] != "ok" or not _REQUIRED_TABLES.issubset(tables):
             raise HTTPException(status_code=400, detail="The archive database is incomplete or damaged.")
 
@@ -201,8 +235,9 @@ def import_local_data(
         engine = get_engine()
         engine.dispose()
         try:
-            with sqlite3.connect(db_path) as source, sqlite3.connect(database_backup) as destination:
-                source.backup(destination)
+            _sqlite_backup(db_path, database_backup)
+            Path(f"{db_path}-wal").unlink(missing_ok=True)
+            Path(f"{db_path}-shm").unlink(missing_ok=True)
             os.replace(staging / "database" / "jsm.sqlite3", db_path)
             if raw_root.exists():
                 os.replace(raw_root, raw_backup)

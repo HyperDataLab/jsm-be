@@ -25,7 +25,7 @@ def get_engine() -> Engine:
     global _engine
     if _engine is None:
         database_url = settings.DATABASE_URL
-        if settings.LOCAL_MODE and not database_url.startswith("sqlite"):
+        if settings.LOCAL_MODE:
             db_path = settings.local_data_dir / "db" / "jsm.sqlite3"
             db_path.parent.mkdir(parents=True, exist_ok=True)
             database_url = f"sqlite:///{db_path.as_posix()}"

@@ -5,6 +5,8 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
+import shutil
+import sys
 import threading
 
 import uvicorn
@@ -13,6 +15,27 @@ from app.core.config import settings
 from app.main import app
 
 logger = logging.getLogger("jsm.local_runtime")
+
+
+def _seed_first_run() -> None:
+    data_root = settings.local_data_dir
+    target_db = data_root / "db" / "jsm.sqlite3"
+    if target_db.exists() and target_db.stat().st_size > 0:
+        return
+
+    if getattr(sys, "frozen", False):
+        snapshot_root = Path(sys.executable).resolve().parent / "snapshot"
+    else:
+        snapshot_root = Path(__file__).resolve().parents[1] / "packaging" / "windows" / "snapshot"
+    source_db = snapshot_root / "database" / "jsm.sqlite3"
+    if not source_db.is_file():
+        return
+
+    target_db.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source_db, target_db)
+    source_raw = snapshot_root / "raw"
+    if source_raw.is_dir():
+        shutil.copytree(source_raw, data_root / "raw", dirs_exist_ok=True)
 
 
 def _stop_when_parent_exits(server: uvicorn.Server, parent_pid: int) -> None:
@@ -44,6 +67,7 @@ def main() -> None:
     if not settings.LOCAL_MODE:
         raise RuntimeError("The packaged local service requires LOCAL_MODE=true")
 
+    _seed_first_run()
     config = uvicorn.Config(
         app,
         host="127.0.0.1",

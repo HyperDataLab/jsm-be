@@ -1,5 +1,6 @@
 param(
-    [switch]$SkipInstaller
+    [switch]$SkipInstaller,
+    [string]$SnapshotArchive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,6 +61,14 @@ if (Test-Path -LiteralPath $BundledBackend) {
 }
 New-Item -ItemType Directory -Path $BundledBackend -Force | Out-Null
 Copy-Item -Path (Join-Path $BackendDist '*') -Destination $BundledBackend -Recurse
+
+if ($SnapshotArchive) {
+    $SnapshotSource = (Resolve-Path -LiteralPath $SnapshotArchive).Path
+    $SnapshotOutput = Join-Path $BundledBackend 'snapshot'
+    & $PythonExe (Join-Path $PSScriptRoot 'create_snapshot.py') `
+        --input $SnapshotSource --output $SnapshotOutput
+    if ($LASTEXITCODE -ne 0) { throw 'The journal snapshot archive could not be validated or sanitized.' }
+}
 
 $BundledEnvFiles = Get-ChildItem -LiteralPath $ReleaseDir -Force -Recurse -File |
     Where-Object { $_.Name -eq '.env' -or $_.Name.StartsWith('.env.') }
