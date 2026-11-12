@@ -22,7 +22,7 @@ def enqueue(job_id: str) -> None:
             return
         future = _executor.submit(run_pipeline_for_job, job_id)
         _active[job_id] = future
-        future.add_done_callback(lambda _future, key=job_id: _forget(key))
+        future.add_done_callback(lambda _future: _forget(job_id))
 
 
 def _forget(job_id: str) -> None:
@@ -34,9 +34,11 @@ def start_pending_jobs() -> None:
     """Resume work records left pending or running by the previous launch."""
     factory = get_session_factory()
     with factory() as db:
-        has_pending = db.query(AnalysisJob.id).filter(
-            AnalysisJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING])
-        ).first()
+        has_pending = (
+            db.query(AnalysisJob.id)
+            .filter(AnalysisJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING]))
+            .first()
+        )
     if not has_pending:
         return
 

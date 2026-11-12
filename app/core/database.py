@@ -10,6 +10,7 @@ a PostgreSQL driver import at module load time.
 """
 
 from collections.abc import Generator
+from typing import Any
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -30,7 +31,7 @@ def get_engine() -> Engine:
             db_path.parent.mkdir(parents=True, exist_ok=True)
             database_url = f"sqlite:///{db_path.as_posix()}"
 
-        options = {"echo": settings.DEBUG}
+        options: dict[str, Any] = {"echo": settings.DEBUG}
         if database_url.startswith("sqlite"):
             options["connect_args"] = {"check_same_thread": False, "timeout": 30}
         else:
@@ -46,6 +47,7 @@ def get_engine() -> Engine:
                 cursor.execute("PRAGMA foreign_keys=ON")
                 cursor.execute("PRAGMA journal_mode=WAL")
                 cursor.close()
+
     return _engine
 
 

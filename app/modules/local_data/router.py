@@ -84,7 +84,13 @@ def export_local_data(_current_user=Depends(_require_local_session)):
             status_code=409,
             detail="Wait for the current analysis job to finish before exporting a backup.",
         )
-    db_path = Path(get_engine().url.database)
+    database_url_path = get_engine().url.database
+    if database_url_path is None:
+        raise HTTPException(
+            status_code=500,
+            detail="The local database path is unavailable.",
+        )
+    db_path = Path(database_url_path)
     if not db_path.is_file():
         raise HTTPException(status_code=404, detail="Local database has not been created")
 
@@ -103,9 +109,13 @@ def export_local_data(_current_user=Depends(_require_local_session)):
         raw_root = root / "raw"
         raw_files = []
         if raw_root.exists():
-            raw_files = [path for path in raw_root.rglob("*") if path.is_file() and not path.is_symlink()]
+            raw_files = [
+                path for path in raw_root.rglob("*") if path.is_file() and not path.is_symlink()
+            ]
 
-        with zipfile.ZipFile(export_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
+        with zipfile.ZipFile(
+            export_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=3
+        ) as archive:
             archive.write(staged_db, "database/jsm.sqlite3")
             for path in raw_files:
                 relative = path.relative_to(raw_root).as_posix()
@@ -157,7 +167,9 @@ def import_local_data(
                 members = package.infolist()
                 member_names = [member.filename for member in members]
                 if len(member_names) != len(set(member_names)):
-                    raise HTTPException(status_code=400, detail="Duplicate archive paths are not allowed.")
+                    raise HTTPException(
+                        status_code=400, detail="Duplicate archive paths are not allowed."
+                    )
                 total_size = sum(member.file_size for member in members)
                 if total_size > 5 * 1024**3:
                     raise HTTPException(status_code=413, detail="The data archive is too large.")
@@ -173,16 +185,22 @@ def import_local_data(
 
                 manifest = json.loads(package.read("manifest.json"))
                 if manifest.get("format") != _FORMAT or manifest.get("version") != _VERSION:
-                    raise HTTPException(status_code=400, detail="Unsupported local data archive version.")
+                    raise HTTPException(
+                        status_code=400, detail="Unsupported local data archive version."
+                    )
                 declared_files = manifest.get("files")
                 if not isinstance(declared_files, dict):
                     raise HTTPException(status_code=400, detail="Archive manifest is invalid.")
                 if set(declared_files) != set(member_names) - {"manifest.json"}:
-                    raise HTTPException(status_code=400, detail="Archive manifest does not match its files.")
+                    raise HTTPException(
+                        status_code=400, detail="Archive manifest does not match its files."
+                    )
 
                 for name, metadata in declared_files.items():
                     if name not in package.namelist() or not isinstance(metadata, dict):
-                        raise HTTPException(status_code=400, detail="Archive manifest is incomplete.")
+                        raise HTTPException(
+                            status_code=400, detail="Archive manifest is incomplete."
+                        )
                     digest = hashlib.sha256()
                     size = 0
                     with package.open(name) as contents:
@@ -194,7 +212,10 @@ def import_local_data(
 
                 database_member = staging / "database" / "jsm.sqlite3"
                 database_member.parent.mkdir(parents=True, exist_ok=True)
-                with package.open("database/jsm.sqlite3") as source, database_member.open("wb") as destination:
+                with (
+                    package.open("database/jsm.sqlite3") as source,
+                    database_member.open("wb") as destination,
+                ):
                     shutil.copyfileobj(source, destination)
                 for name in declared_files:
                     if name.startswith("raw/"):
@@ -203,9 +224,13 @@ def import_local_data(
                         with package.open(name) as source, target.open("wb") as destination:
                             shutil.copyfileobj(source, destination)
         except zipfile.BadZipFile as exc:
-            raise HTTPException(status_code=400, detail="The uploaded file is not a valid ZIP archive.") from exc
+            raise HTTPException(
+                status_code=400, detail="The uploaded file is not a valid ZIP archive."
+            ) from exc
         except (KeyError, json.JSONDecodeError) as exc:
-            raise HTTPException(status_code=400, detail="Archive manifest or database is missing.") from exc
+            raise HTTPException(
+                status_code=400, detail="Archive manifest or database is missing."
+            ) from exc
 
         candidate = sqlite3.connect(staging / "database" / "jsm.sqlite3")
         try:
@@ -219,15 +244,23 @@ def import_local_data(
         finally:
             candidate.close()
         if not integrity or integrity[0] != "ok" or not _REQUIRED_TABLES.issubset(tables):
-            raise HTTPException(status_code=400, detail="The archive database is incomplete or damaged.")
+            raise HTTPException(
+                status_code=400, detail="The archive database is incomplete or damaged."
+            )
 
-    if has_active_jobs():
-        raise HTTPException(
-            status_code=409,
-            detail="Wait for the current analysis job to finish before restoring a backup.",
-        )
+        if has_active_jobs():
+            raise HTTPException(
+                status_code=409,
+                detail="Wait for the current analysis job to finish before restoring a backup.",
+            )
 
-        db_path = Path(get_engine().url.database)
+        database_url_path = get_engine().url.database
+        if database_url_path is None:
+            raise HTTPException(
+                status_code=500,
+                detail="The local database path is unavailable.",
+            )
+        db_path = Path(database_url_path)
         timestamp = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{os.urandom(3).hex()}"
         database_backup = root / f"jsm.sqlite3.backup-{timestamp}"
         raw_root = root / "raw"

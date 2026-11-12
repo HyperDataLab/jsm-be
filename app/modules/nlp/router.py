@@ -2,7 +2,6 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.core.offline import ensure_openalex_available
-
 from app.modules.nlp.schemas.article_features import ArticleFeatures
 from app.modules.nlp.schemas.normalized_article import NormalizedArticle
 from app.modules.nlp.schemas.style_profile import StyleProfile

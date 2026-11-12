@@ -244,6 +244,12 @@ class FetcherStage:
 
         try:
             raw_bytes = pdf_bytes or xml_bytes
+            if raw_bytes is None:
+                return {
+                    "id": article_id,
+                    "status": ArticleStatus.FAILED,
+                    "error_message": "No article content could be fetched or generated.",
+                }
             content_type = "application/pdf" if pdf_bytes else "application/xml"
             extension = "pdf" if pdf_bytes else "xml"
             checksum = hashlib.sha256(raw_bytes).hexdigest()
