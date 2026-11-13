@@ -18,13 +18,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout tagged backend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: jsm-be
           ref: ${{ github.ref }}
 
       - name: Checkout frontend source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ vars.JSM_FE_REPOSITORY || 'HyperDataLab/jsm-fe' }}
           ref: ${{ vars.JSM_FE_REF || 'main' }}
@@ -46,6 +46,15 @@ jobs:
             throw "Release tag '$tag' does not match ProductVersion in installer.iss."
           }
 
+      - name: Require permission to create the landing release
+        shell: pwsh
+        env:
+          LANDING_RELEASE_TOKEN: ${{ secrets.LANDING_RELEASE_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:LANDING_RELEASE_TOKEN)) {
+            throw 'Set the LANDING_RELEASE_TOKEN secret with release write access to HyperDataLab/jsm-landing.'
+          }
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -53,7 +62,7 @@ jobs:
           cache: true
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.14'
           cache: pip
@@ -80,13 +89,16 @@ jobs:
             throw "Expected installer was not produced: $installer"
           }
 
-      - name: Create draft GitHub release in BE
-        uses: softprops/action-gh-release@v2
+      - name: Create draft GitHub release in landing
+        uses: softprops/action-gh-release@v3
         with:
+          repository: HyperDataLab/jsm-landing
           tag_name: ${{ github.ref_name }}
+          target_commitish: main
           name: JSM ${{ github.ref_name }}
           draft: true
           prerelease: false
+          token: ${{ secrets.LANDING_RELEASE_TOKEN }}
           fail_on_unmatched_files: true
           files: jsm-be/packaging/windows/output/JSM-Setup.exe
           body: |
