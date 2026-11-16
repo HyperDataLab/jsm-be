@@ -1,8 +1,6 @@
 import re
 from typing import Any
 
-import nltk
-
 from app.db.repositories.job_article_repo import job_article_repo
 from app.modules.journals.models import ArticleStatus
 

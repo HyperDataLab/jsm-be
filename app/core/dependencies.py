@@ -15,7 +15,6 @@ import jwt
 from fastapi import Depends, Header
 
 from app.core.config import settings
-from app.core.database import get_db
 from app.core.exceptions import ForbiddenException, UnauthorizedException
 from app.core.security import decode_token
 from app.db.repositories.base import FirestoreDocument
@@ -142,12 +141,7 @@ def resolve_role_from_sso(profile: dict[str, Any]) -> str:
             return role_str
 
     # 2. Check explicit group permissions / roles for Admin privilege
-    raw_roles = (
-        profile.get("roles")
-        or profile.get("groups")
-        or profile.get("permissions")
-        or []
-    )
+    raw_roles = profile.get("roles") or profile.get("groups") or profile.get("permissions") or []
     if isinstance(raw_roles, str):
         raw_roles = [raw_roles]
 

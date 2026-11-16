@@ -58,7 +58,9 @@ class StorageService:
                 print(f"[StorageService] Cloudinary init error ({e}), using local disk fallback.")
                 self.use_cloudinary = False
         else:
-            print("[StorageService] Cloudinary not configured or local mode, using local disk fallback.")
+            print(
+                "[StorageService] Cloudinary not configured or local mode, using local disk fallback."
+            )
 
     @property
     def use_minio(self) -> bool:

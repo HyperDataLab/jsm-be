@@ -3,6 +3,7 @@ import re
 from typing import Any
 
 from bs4 import BeautifulSoup
+
 try:
     from pypdf import PdfReader
 except ImportError:

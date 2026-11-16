@@ -33,6 +33,7 @@ class Settings(BaseSettings):
 
     # ── 2. API Prefix ─────────────────────────────────────────────
     API_V1_PREFIX: str = "/api/v1"
+    DATABASE_URL: str = "sqlite:///./dev.db"
 
     # ── 4. Security & JWT & SSO ───────────────────────────────────
     SECRET_KEY: str = "dev-secret-key-do-not-use-in-production"
