@@ -39,7 +39,8 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
-    SSO_ISSUER_URL: str = "https://auth-api.hyperdatalab.org"
+    SSO_ISSUER_URL: str = "https://rpr-grobid-gateway.hpl-storage.workers.dev"
+    SSO_CACHE_TTL_SECONDS: int = 600
 
     # ── 5. CORS ───────────────────────────────────────────────────
     CORS_ORIGINS: list[str] = [

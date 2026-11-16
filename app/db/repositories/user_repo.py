@@ -21,6 +21,16 @@ class UserRepository(BaseRepository):
             return None
         return FirestoreDocument(docs[0].to_dict(), doc_id=docs[0].id)
 
+    def get_by_sso_sub(self, sso_sub: str) -> FirestoreDocument | None:
+        docs = list(
+            self.collection.where(filter=FieldFilter("sso_sub", "==", str(sso_sub).strip()))
+            .limit(1)
+            .stream()
+        )
+        if not docs:
+            return None
+        return FirestoreDocument(docs[0].to_dict(), doc_id=docs[0].id)
+
     def create_user(
         self,
         email: str,
@@ -29,6 +39,10 @@ class UserRepository(BaseRepository):
         password_hash: str | None = None,
         is_active: bool = True,
         user_id: str | None = None,
+        sso_sub: str | None = None,
+        student_id: str | None = None,
+        major: str | None = None,
+        picture: str | None = None,
     ) -> FirestoreDocument:
         uid = str(user_id or uuid.uuid4())
         data = {
@@ -37,6 +51,10 @@ class UserRepository(BaseRepository):
             "role": role,
             "password_hash": password_hash,
             "is_active": is_active,
+            "sso_sub": sso_sub,
+            "student_id": student_id,
+            "major": major,
+            "picture": picture,
         }
         return self.create(uid, data)
 

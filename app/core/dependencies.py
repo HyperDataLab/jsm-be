@@ -7,6 +7,7 @@ and role-based access control (RBAC) dependencies.
 """
 
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -21,6 +22,9 @@ from app.db.repositories.base import FirestoreDocument
 from app.db.repositories.user_repo import user_repo
 
 logger = logging.getLogger(__name__)
+
+# In-memory token cache: maps token -> (profile_dict, expire_timestamp)
+_sso_profile_cache: dict[str, tuple[dict[str, Any], float]] = {}
 
 
 def get_token_from_header(authorization: str = Header(...)) -> str:
@@ -54,6 +58,7 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
     """
     Validate the SSO token with Central SSO userinfo endpoint.
     If the SSO server is reachable and recognizes the token, returns user profile.
+    Caches valid profiles in-memory using settings.SSO_CACHE_TTL_SECONDS.
     Falls back to decoding token claims for development/mock/offline testing.
     """
     # A valid local desktop token is self-contained and must not call SSO.
@@ -61,9 +66,17 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
     if payload and payload.get("token_use") == "local_session":
         return payload
 
+    now = time.time()
+    if token in _sso_profile_cache:
+        cached_profile, expires_at = _sso_profile_cache[token]
+        if now < expires_at:
+            return cached_profile
+        else:
+            del _sso_profile_cache[token]
+
     # 1. Try Central SSO userinfo endpoint if configured
     if settings.SSO_ISSUER_URL:
-        userinfo_url = f"{settings.SSO_ISSUER_URL.rstrip('/')}/api/v1/oidc/userinfo"
+        userinfo_url = f"{settings.SSO_ISSUER_URL.rstrip('/')}/oauth/userinfo"
         try:
             with httpx.Client(timeout=4.0) as client:
                 res = client.get(
@@ -73,6 +86,7 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
                 if res.status_code == 200:
                     data = res.json()
                     if isinstance(data, dict):
+                        _sso_profile_cache[token] = (data, now + settings.SSO_CACHE_TTL_SECONDS)
                         return data
         except Exception as e:
             logger.debug(f"SSO endpoint call unreachable or error: {e}. Attempting fallback.")
@@ -94,12 +108,22 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
 
 def fetch_online_sso_user_profile(token: str) -> dict[str, Any]:
     """Validate a Central SSO token without accepting a cached local token."""
-    userinfo_url = f"{settings.SSO_ISSUER_URL.rstrip('/')}/api/v1/oidc/userinfo"
+    now = time.time()
+    if token in _sso_profile_cache:
+        cached_profile, expires_at = _sso_profile_cache[token]
+        if now < expires_at:
+            return cached_profile
+        else:
+            del _sso_profile_cache[token]
+
+    userinfo_url = f"{settings.SSO_ISSUER_URL.rstrip('/')}/oauth/userinfo"
     try:
         with httpx.Client(timeout=5.0) as client:
             response = client.get(userinfo_url, headers={"Authorization": f"Bearer {token}"})
         if response.status_code == 200 and isinstance(response.json(), dict):
-            return response.json()
+            data = response.json()
+            _sso_profile_cache[token] = (data, now + settings.SSO_CACHE_TTL_SECONDS)
+            return data
     except Exception as exc:
         logger.info("Central SSO userinfo could not be reached: %s", exc)
     raise UnauthorizedException(detail="Central SSO login is required while online.")
@@ -107,15 +131,21 @@ def fetch_online_sso_user_profile(token: str) -> dict[str, Any]:
 
 def resolve_role_from_sso(profile: dict[str, Any]) -> str:
     """
-    Determine system role ('ADMIN' or 'USER') from SSO user profile,
+    Determine system role ('ADMIN', 'LECTURER', 'STUDENT', or 'USER') from SSO user profile,
     group permissions, or roles.
     """
-    # Check explicit group permissions / roles
+    # 1. HyperDataLab explicit role claim from hyperdatalab_profile scope
+    explicit_role = profile.get("role")
+    if explicit_role:
+        role_str = str(explicit_role).strip().upper()
+        if role_str in {"ADMIN", "LECTURER", "STUDENT"}:
+            return role_str
+
+    # 2. Check explicit group permissions / roles for Admin privilege
     raw_roles = (
         profile.get("roles")
         or profile.get("groups")
         or profile.get("permissions")
-        or profile.get("role")
         or []
     )
     if isinstance(raw_roles, str):
@@ -148,12 +178,15 @@ def resolve_role_from_sso(profile: dict[str, Any]) -> str:
 
 def sync_user_profile(profile: dict[str, Any], db: Any = None) -> FirestoreDocument:
     """Create or update the local mirror of a profile validated by Central SSO."""
+    sso_sub = profile.get("sub") or profile.get("id")
+    if sso_sub:
+        sso_sub = str(sso_sub).strip()
+
     email = profile.get("email")
     if not email:
-        sub = profile.get("sub") or profile.get("id")
-        if not sub:
+        if not sso_sub:
             raise UnauthorizedException(detail="Token thiếu định danh người dùng (email hoặc sub).")
-        email = f"{sub}@sso.user"
+        email = f"{sso_sub}@sso.user"
 
     email = str(email).strip().lower()
     full_name = (
@@ -163,29 +196,57 @@ def sync_user_profile(profile: dict[str, Any], db: Any = None) -> FirestoreDocum
         or email.split("@")[0]
     )
     assigned_role = resolve_role_from_sso(profile)
+    student_id = profile.get("student_id")
+    major = profile.get("major")
+    picture = profile.get("picture")
 
-    # Database query & sync
-    user = user_repo.get_by_email(email)
+    # 1. Primary lookup by stable SSO subject UID
+    user = None
+    if sso_sub:
+        user = user_repo.get_by_sso_sub(sso_sub)
+
+    # 2. Fall back to email for existing accounts created prior to SSO sub migration
+    if not user:
+        user = user_repo.get_by_email(email)
+
     if not user:
         user = user_repo.create_user(
             email=email,
             full_name=full_name,
             role=assigned_role,
             is_active=True,
+            sso_sub=sso_sub,
+            student_id=student_id,
+            major=major,
+            picture=picture,
         )
     else:
-        # Sync updated profile and group role if changed
+        # Sync updated profile, claims, and role
         updated = False
-        update_payload = {}
+        update_payload: dict[str, Any] = {}
         if full_name and user.full_name != full_name:
             update_payload["full_name"] = full_name
             updated = True
+        if sso_sub and getattr(user, "sso_sub", None) != sso_sub:
+            update_payload["sso_sub"] = sso_sub
+            updated = True
+        if student_id and getattr(user, "student_id", None) != student_id:
+            update_payload["student_id"] = student_id
+            updated = True
+        if major and getattr(user, "major", None) != major:
+            update_payload["major"] = major
+            updated = True
+        if picture and getattr(user, "picture", None) != picture:
+            update_payload["picture"] = picture
+            updated = True
+
         # Firestore is the source of truth for an existing account's system
         # role. SSO profiles that omit admin claims resolve to USER; do not let
         # that default silently demote an administrator assigned in Firestore.
         if assigned_role == "ADMIN" and str(user.role).upper() != "ADMIN":
             update_payload["role"] = assigned_role
             updated = True
+
         if updated:
             updated_user = user_repo.update(str(user.id), update_payload)
             if updated_user:

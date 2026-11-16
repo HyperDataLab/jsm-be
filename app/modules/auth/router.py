@@ -37,6 +37,9 @@ def create_desktop_session(
                 "email": user.email,
                 "full_name": user.full_name,
                 "role": user.role,
+                "student_id": getattr(user, "student_id", None),
+                "major": getattr(user, "major", None),
+                "picture": getattr(user, "picture", None),
             },
         }
     }

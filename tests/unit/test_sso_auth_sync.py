@@ -77,6 +77,40 @@ def test_get_current_user_updates_existing_user():
         assert user.role == "ADMIN"
 
 
+def test_resolve_role_hyperdatalab_roles():
+    assert resolve_role_from_sso({"role": "STUDENT"}) == "STUDENT"
+    assert resolve_role_from_sso({"role": "LECTURER"}) == "LECTURER"
+    assert resolve_role_from_sso({"role": "ADMIN"}) == "ADMIN"
+
+
+def test_get_current_user_with_hyperdatalab_sso_profile():
+    mock_profile = {
+        "sub": "rpr-usr-abc123",
+        "email": "student1@fe.edu.vn",
+        "name": "Nguyen Van A",
+        "picture": "https://cdn.example.com/avatar.jpg",
+        "role": "STUDENT",
+        "student_id": "SE170001",
+        "major": "Software Engineering",
+    }
+
+    with patch("app.core.dependencies.fetch_sso_user_profile", return_value=mock_profile):
+        user = get_current_user(token="token-hpl-student")
+        assert user is not None
+        assert user.email == "student1@fe.edu.vn"
+        assert user.full_name == "Nguyen Van A"
+        assert user.role == "STUDENT"
+        assert getattr(user, "sso_sub", None) == "rpr-usr-abc123"
+        assert getattr(user, "student_id", None) == "SE170001"
+        assert getattr(user, "major", None) == "Software Engineering"
+        assert getattr(user, "picture", None) == "https://cdn.example.com/avatar.jpg"
+
+        # Verify lookup by sso_sub
+        found = user_repo.get_by_sso_sub("rpr-usr-abc123")
+        assert found is not None
+        assert found.id == user.id
+
+
 def test_require_admin_guard():
     admin_user = FirestoreDocument(
         {"email": "adm@test.com", "full_name": "Adm", "role": "ADMIN", "is_active": True},
