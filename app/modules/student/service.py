@@ -10,10 +10,14 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy.orm import Session
+import numpy as np
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
-from app.modules.journals.models import Journal, JournalConfiguration
+from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.evaluation_repo import evaluation_repo
+from app.db.repositories.job_article_repo import job_article_repo
+from app.db.repositories.journal_config_repo import journal_config_repo
+from app.db.repositories.journal_repo import journal_repo
 from app.modules.nlp.schemas.normalized_article import (
     NormalizedArticle,
     Section,
@@ -21,7 +25,6 @@ from app.modules.nlp.schemas.normalized_article import (
     Sentence,
 )
 from app.modules.nlp.services.feature_service import FeatureExtractorService
-from app.modules.student.models import ManuscriptEvaluation
 from app.modules.student.schemas import (
     ExemplarItemSchema,
     FeatureComparisonSchema,
@@ -232,12 +235,10 @@ class StudentManuscriptService:
         filename: str,
         target_journal_id: str,
         include_exemplars: bool = True,
-        db: Session | None = None,
-        user_id: uuid.UUID | None = None,
+        db: Any = None,
+        user_id: str | uuid.UUID | None = None,
     ):
         import time
-
-        import numpy as np
 
         try:
             # Stage 1: Document Preparation
@@ -426,28 +427,17 @@ class StudentManuscriptService:
             journal_booster_rate = 5.6
             journal_title = "Target Academic Journal"
 
-            if db and target_journal_id:
+            if target_journal_id:
                 try:
-                    import uuid
-
-                    parsed_uuid = uuid.UUID(str(target_journal_id).strip())
-                    j = db.query(Journal).filter_by(id=parsed_uuid).first()
+                    j = journal_repo.get_by_id(str(target_journal_id).strip())
                     if j:
-                        journal_title = j.title
-                except Exception:
-                    try:
-                        j = (
-                            db.query(Journal)
-                            .filter(
-                                (Journal.openalex_id == str(target_journal_id).strip())
-                                | (Journal.title.ilike(f"%{str(target_journal_id).strip()}%"))
-                            )
-                            .first()
-                        )
+                        journal_title = j.get("title", journal_title)
+                    else:
+                        j = journal_repo.get_by_openalex_id(str(target_journal_id).strip())
                         if j:
-                            journal_title = j.title
-                    except Exception:
-                        pass
+                            journal_title = j.get("title", journal_title)
+                except Exception:
+                    pass
 
             if user_median < journal_p10:
                 length_status = "TOO_SHORT"
@@ -663,8 +653,7 @@ class StudentManuscriptService:
             if db is not None and user_id is not None:
                 try:
                     eval_record = cls.save_evaluation(
-                        db=db,
-                        user_id=user_id,
+                        user_id=str(user_id) if user_id else None,
                         journal_id=str(target_journal_id),
                         journal_name=journal_title,
                         file_name=filename,
@@ -697,8 +686,8 @@ class StudentManuscriptService:
         filename: str,
         target_journal_id: str,
         include_exemplars: bool = True,
-        db: Session | None = None,
-        user_id: uuid.UUID | None = None,
+        db: Any = None,
+        user_id: str | uuid.UUID | None = None,
     ) -> ManuscriptCheckResultResponse:
         """Executes full manuscript parsing, feature extraction, and benchmark alignment."""
         raw_text = cls.extract_text_from_file(file_bytes, filename)
@@ -725,28 +714,17 @@ class StudentManuscriptService:
         journal_booster_rate = 5.6
 
         journal_title = "Target Academic Journal"
-        if db and target_journal_id:
+        if target_journal_id:
             try:
-                import uuid
-
-                parsed_uuid = uuid.UUID(str(target_journal_id).strip())
-                j = db.query(Journal).filter_by(id=parsed_uuid).first()
+                j = journal_repo.get_by_id(str(target_journal_id).strip())
                 if j:
-                    journal_title = j.title
-            except Exception:
-                try:
-                    j = (
-                        db.query(Journal)
-                        .filter(
-                            (Journal.openalex_id == str(target_journal_id).strip())
-                            | (Journal.title.ilike(f"%{str(target_journal_id).strip()}%"))
-                        )
-                        .first()
-                    )
+                    journal_title = j.get("title", journal_title)
+                else:
+                    j = journal_repo.get_by_openalex_id(str(target_journal_id).strip())
                     if j:
-                        journal_title = j.title
-                except Exception:
-                    pass
+                        journal_title = j.get("title", journal_title)
+            except Exception:
+                pass
 
         # Aggregate User Metrics
         all_lengths: list[int] = []
@@ -775,8 +753,6 @@ class StudentManuscriptService:
         user_we_rate = round((sum_we_share / num_sections) * 100.0, 1)
         user_hedge_rate = round(sum_hedge_rate / num_sections, 1)
         user_booster_rate = round(sum_booster_rate / num_sections, 1)
-
-        import numpy as np
 
         if all_lengths:
             user_median = round(float(np.median(all_lengths)), 1)
@@ -1018,8 +994,7 @@ class StudentManuscriptService:
         if db is not None and user_id is not None:
             try:
                 cls.save_evaluation(
-                    db=db,
-                    user_id=user_id,
+                    user_id=str(user_id) if user_id else None,
                     journal_id=str(target_journal_id),
                     journal_name=journal_title,
                     file_name=filename,
@@ -1083,16 +1058,15 @@ class StudentManuscriptService:
     @classmethod
     def save_evaluation(
         cls,
-        db: Session,
-        user_id: uuid.UUID | None,
+        user_id: str | None,
         journal_id: str,
         journal_name: str,
         file_name: str,
         result: ManuscriptCheckResultResponse | dict,
         status: str = "COMPLETED",
         error_message: str | None = None,
-    ) -> ManuscriptEvaluation:
-        """Persists a full snapshot of manuscript evaluation into the database."""
+    ) -> FirestoreDocument:
+        """Persists a full snapshot of manuscript evaluation into Firestore."""
         result_dict = result.model_dump() if hasattr(result, "model_dump") else dict(result)
 
         overall_score = float(result_dict.get("suitability_score", 0.0))
@@ -1122,38 +1096,36 @@ class StudentManuscriptService:
 
         # Enrich snapshot with target journal title and timestamp for historical clarity
         result_dict["target_journal_title"] = journal_name
-        result_dict["target_journal_id"] = journal_id
+        result_dict["target_journal_id"] = str(journal_id)
         result_dict["manuscript_file_name"] = file_name
         result_dict["compatibility_level"] = compatibility_level
         result_dict["recommendation"] = recommendation
         result_dict["critical_mismatch_count"] = critical_count
         result_dict["evaluated_at"] = datetime.now(UTC).isoformat()
 
-        eval_record = ManuscriptEvaluation(
-            user_id=user_id,
-            journal_id=str(journal_id),
-            journal_name=journal_name,
-            file_name=file_name,
-            status=status,
-            overall_score=overall_score,
-            compatibility_level=compatibility_level,
-            recommendation=recommendation,
-            critical_mismatch_count=critical_count,
-            result_snapshot=result_dict,
-            error_message=error_message,
-            created_at=datetime.now(UTC),
-            completed_at=datetime.now(UTC) if status == "COMPLETED" else None,
-        )
-        db.add(eval_record)
-        db.commit()
-        db.refresh(eval_record)
-        return eval_record
+        eval_id = str(uuid.uuid4())
+        payload = {
+            "id": eval_id,
+            "user_id": str(user_id) if user_id else None,
+            "journal_id": str(journal_id),
+            "journal_name": journal_name,
+            "file_name": file_name,
+            "status": status,
+            "overall_score": overall_score,
+            "compatibility_level": compatibility_level,
+            "recommendation": recommendation,
+            "critical_mismatch_count": critical_count,
+            "result_snapshot": result_dict,
+            "error_message": error_message,
+            "created_at": datetime.now(UTC).isoformat(),
+            "completed_at": datetime.now(UTC).isoformat() if status == "COMPLETED" else None,
+        }
+        return evaluation_repo.create(eval_id, payload)
 
     @classmethod
     def list_evaluations(
         cls,
-        db: Session,
-        user_id: uuid.UUID,
+        user_id: str,
         page: int = 1,
         limit: int = 10,
         sort: str = "newest",
@@ -1162,45 +1134,49 @@ class StudentManuscriptService:
         search: str | None = None,
     ) -> dict[str, Any]:
         """Lists paginated evaluation records scoped strictly to the authenticated user."""
-        query = db.query(ManuscriptEvaluation).filter(ManuscriptEvaluation.user_id == user_id)
+        all_evals, _ = evaluation_repo.list_by_user(user_id=str(user_id), per_page=1000)
 
-        if search and search.strip():
-            s = f"%{search.strip()}%"
-            query = query.filter(
-                (ManuscriptEvaluation.file_name.ilike(s))
-                | (ManuscriptEvaluation.journal_name.ilike(s))
-            )
-
-        if journal and journal.strip():
-            query = query.filter(ManuscriptEvaluation.journal_name.ilike(f"%{journal.strip()}%"))
-
-        if compatibility and compatibility.strip() and compatibility.strip().upper() != "ALL":
-            query = query.filter(
-                ManuscriptEvaluation.compatibility_level == compatibility.strip().upper()
-            )
+        filtered = []
+        for item in all_evals:
+            if search and search.strip():
+                s = search.strip().lower()
+                fn = str(item.get("file_name", "")).lower()
+                jn = str(item.get("journal_name", "")).lower()
+                if s not in fn and s not in jn:
+                    continue
+            if journal and journal.strip():
+                if journal.strip().lower() not in str(item.get("journal_name", "")).lower():
+                    continue
+            if compatibility and compatibility.strip() and compatibility.strip().upper() != "ALL":
+                if (
+                    str(item.get("compatibility_level", "")).upper()
+                    != compatibility.strip().upper()
+                ):
+                    continue
+            filtered.append(item)
 
         # Sort
         if sort == "oldest":
-            query = query.order_by(ManuscriptEvaluation.created_at.asc())
+            filtered.sort(key=lambda x: str(x.get("created_at", "")))
         elif sort == "score_desc":
-            query = query.order_by(ManuscriptEvaluation.overall_score.desc())
+            filtered.sort(key=lambda x: float(x.get("overall_score") or 0.0), reverse=True)
         elif sort == "score_asc":
-            query = query.order_by(ManuscriptEvaluation.overall_score.asc())
+            filtered.sort(key=lambda x: float(x.get("overall_score") or 0.0))
         else:
-            query = query.order_by(ManuscriptEvaluation.created_at.desc())
+            filtered.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
 
-        total = query.count()
+        total = len(filtered)
         total_pages = math.ceil(total / limit) if total > 0 else 0
         offset = max(0, (page - 1) * limit)
 
-        items = query.offset(offset).limit(limit).all()
+        items = filtered[offset : offset + limit]
 
         # Ensure critical_mismatch_count is synchronized with result_snapshot
         for item in items:
-            if item.result_snapshot:
-                calc = cls.calculate_priority_issues_count(item.result_snapshot)
-                if calc != item.critical_mismatch_count:
-                    item.critical_mismatch_count = calc
+            snap = item.get("result_snapshot")
+            if snap:
+                calc = cls.calculate_priority_issues_count(snap)
+                item.critical_mismatch_count = calc
 
         return {
             "items": items,
@@ -1211,9 +1187,9 @@ class StudentManuscriptService:
         }
 
     @classmethod
-    def get_evaluation_stats(cls, db: Session, user_id: uuid.UUID) -> dict[str, Any]:
+    def get_evaluation_stats(cls, user_id: str) -> dict[str, Any]:
         """Calculates aggregate statistics for the user's evaluations."""
-        evals = db.query(ManuscriptEvaluation).filter(ManuscriptEvaluation.user_id == user_id).all()
+        evals, _ = evaluation_repo.list_by_user(user_id=str(user_id), per_page=1000)
         total = len(evals)
         if total == 0:
             return {
@@ -1224,19 +1200,20 @@ class StudentManuscriptService:
             }
 
         for e in evals:
-            if e.result_snapshot:
-                calc = cls.calculate_priority_issues_count(e.result_snapshot)
-                if calc != e.critical_mismatch_count:
-                    e.critical_mismatch_count = calc
+            snap = e.get("result_snapshot")
+            if snap:
+                calc = cls.calculate_priority_issues_count(snap)
+                e.critical_mismatch_count = calc
 
-        strong_matches = sum(1 for e in evals if e.compatibility_level == "STRONG_MATCH")
+        strong_matches = sum(1 for e in evals if e.get("compatibility_level") == "STRONG_MATCH")
         need_revision = sum(
             1
             for e in evals
-            if e.recommendation in ("REVISION_RECOMMENDED", "MAJOR_REVISION", "MINOR_REVISION")
-            or e.critical_mismatch_count > 0
+            if e.get("recommendation")
+            in ("REVISION_RECOMMENDED", "MAJOR_REVISION", "MINOR_REVISION")
+            or (e.get("critical_mismatch_count") or 0) > 0
         )
-        avg_score = sum(e.overall_score for e in evals) / total
+        avg_score = sum(float(e.get("overall_score") or 0.0) for e in evals) / total
 
         return {
             "total_evaluations": total,
@@ -1248,47 +1225,39 @@ class StudentManuscriptService:
     @classmethod
     def get_evaluation_detail(
         cls,
-        db: Session,
-        evaluation_id: uuid.UUID,
-        user_id: uuid.UUID,
-    ) -> ManuscriptEvaluation:
+        evaluation_id: str,
+        user_id: str,
+    ) -> FirestoreDocument:
         """Retrieves a single evaluation record with full snapshot, verifying ownership."""
-        evaluation = (
-            db.query(ManuscriptEvaluation).filter(ManuscriptEvaluation.id == evaluation_id).first()
-        )
+        evaluation = evaluation_repo.get_by_id(str(evaluation_id))
         if not evaluation:
             raise NotFoundException(detail="Không tìm thấy kết quả đánh giá bản thảo này.")
-        if evaluation.user_id != user_id:
+        if str(evaluation.user_id) != str(user_id):
             raise ForbiddenException(detail="Bạn không có quyền truy cập kết quả đánh giá này.")
         return evaluation
 
     @classmethod
     def delete_evaluation(
         cls,
-        db: Session,
-        evaluation_id: uuid.UUID,
-        user_id: uuid.UUID,
+        evaluation_id: str,
+        user_id: str,
     ) -> bool:
         """Deletes an evaluation record belonging to the authenticated user."""
-        evaluation = (
-            db.query(ManuscriptEvaluation).filter(ManuscriptEvaluation.id == evaluation_id).first()
-        )
+        evaluation = evaluation_repo.get_by_id(str(evaluation_id))
         if not evaluation:
             raise NotFoundException(detail="Không tìm thấy kết quả đánh giá để xóa.")
-        if evaluation.user_id != user_id:
+        if str(evaluation.user_id) != str(user_id):
             raise ForbiddenException(detail="Bạn không có quyền xóa kết quả đánh giá này.")
-        db.delete(evaluation)
-        db.commit()
+        evaluation_repo.delete(str(evaluation_id))
         return True
 
     @classmethod
     def recommend_journals(
         cls,
-        db: Session,
         file_bytes: bytes | None = None,
         filename: str | None = None,
-        evaluation_id: uuid.UUID | None = None,
-        user_id: uuid.UUID | None = None,
+        evaluation_id: str | None = None,
+        user_id: str | None = None,
     ) -> dict[str, Any]:
         """
         Closed-world Recommendation Engine:
@@ -1298,7 +1267,6 @@ class StudentManuscriptService:
         4. Calculates component dimension scores and overall compatibility score using identical checker logic.
         5. Ranks candidates descending and returns full recommendation payload.
         """
-        import numpy as np
 
         if not file_bytes and not evaluation_id:
             raise BadRequestException("Vui lòng cung cấp tệp bản thảo hoặc chọn lịch sử đánh giá.")
@@ -1314,10 +1282,10 @@ class StudentManuscriptService:
         has_research_gap = False
 
         if evaluation_id:
-            evaluation = db.query(ManuscriptEvaluation).filter_by(id=evaluation_id).first()
+            evaluation = evaluation_repo.get_by_id(str(evaluation_id))
             if not evaluation:
                 raise NotFoundException("Không tìm thấy kết quả đánh giá để tái sử dụng.")
-            if user_id and evaluation.user_id and evaluation.user_id != user_id:
+            if user_id and evaluation.user_id and str(evaluation.user_id) != str(user_id):
                 raise ForbiddenException("Bạn không có quyền truy cập bản thảo đánh giá này.")
 
             manuscript_name = evaluation.file_name
@@ -1403,20 +1371,16 @@ class StudentManuscriptService:
                     has_research_gap = True
                     break
 
-        # 2. Retrieve eligible configured journals from Database
-        rows = (
-            db.query(Journal, JournalConfiguration)
-            .join(JournalConfiguration, Journal.id == JournalConfiguration.journal_id)
-            .filter(JournalConfiguration.is_active.is_(True))
-            .all()
-        )
-
-        seen_ids = set()
+        # 2. Retrieve eligible configured journals from Firestore
+        all_configs = [
+            c for c in journal_config_repo.collection.stream() if c.to_dict().get("is_active")
+        ]
         eligible_journals = []
-        for j, cfg in rows:
-            if j.id not in seen_ids:
-                seen_ids.add(j.id)
-                eligible_journals.append((j, cfg))
+        for c in all_configs:
+            c_dict = c.to_dict()
+            j = journal_repo.get_by_id(str(c_dict.get("journal_id")))
+            if j:
+                eligible_journals.append((j, c_dict))
 
         if not eligible_journals:
             return {
@@ -1428,19 +1392,12 @@ class StudentManuscriptService:
             }
 
         # 3. Load style profile metrics for each journal
-        from app.modules.journals.models import JobArticle
-
         recommendations: list[dict[str, Any]] = []
 
         for j, cfg in eligible_journals:
             # Query empirical articles normalized for this journal
-            sample_articles = (
-                db.query(JobArticle)
-                .filter_by(journal_id=j.id)
-                .filter(JobArticle.normalized_data.isnot(None))
-                .limit(15)
-                .all()
-            )
+            all_j_articles = job_article_repo.list_by_journal(str(j.id))
+            sample_articles = [a for a in all_j_articles if a.get("normalized_data")][:15]
 
             all_lengths_j = []
             hedge_cnt = 0

@@ -1,0 +1,116 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: jsm_redis_prod
+    restart: always
+    volumes:
+      - redis_data_prod:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - jsm_global_network
+
+  pdf-parser:
+    image: ${IMAGE_PDF_PARSER:-ghcr.io/researchpulse/jsm-be/pdf-parser:latest}
+    build:
+      context: ./services/pdf-parser
+    container_name: jsm_pdf_parser_prod
+    restart: always
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - jsm_global_network
+
+  api:
+    image: ${IMAGE_BACKEND:-ghcr.io/researchpulse/jsm-be/backend:latest}
+    build: .
+    container_name: jsm_api_prod
+    restart: always
+    env_file:
+      - .env
+    environment:
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CLOUDINARY_FOLDER: ${CLOUDINARY_FOLDER:-jsm-articles}
+      CLOUDINARY_SECURE: ${CLOUDINARY_SECURE:-true}
+      PDF_PARSER_URL: ${DOCKER_PDF_PARSER_URL:-http://pdf-parser:8000}
+      AUTO_CLEANUP_RAW_FILES: ${AUTO_CLEANUP_RAW_FILES:-true}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+      pdf-parser:
+        condition: service_healthy
+    volumes:
+      - storage_prod:/app/storage
+      - ./firebase-credentials.json:/app/firebase-credentials.json:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - jsm_global_network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
+
+  worker:
+    image: ${IMAGE_BACKEND:-ghcr.io/researchpulse/jsm-be/backend:latest}
+    build: .
+    container_name: jsm_worker_prod
+    restart: always
+    env_file:
+      - .env
+    environment:
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CLOUDINARY_FOLDER: ${CLOUDINARY_FOLDER:-jsm-articles}
+      CLOUDINARY_SECURE: ${CLOUDINARY_SECURE:-true}
+      PDF_PARSER_URL: ${DOCKER_PDF_PARSER_URL:-http://pdf-parser:8000}
+      AUTO_CLEANUP_RAW_FILES: ${AUTO_CLEANUP_RAW_FILES:-true}
+    depends_on:
+      redis:
+        condition: service_healthy
+      pdf-parser:
+        condition: service_healthy
+    volumes:
+      - storage_prod:/app/storage
+      - ./firebase-credentials.json:/app/firebase-credentials.json:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - jsm_global_network
+    command: python -m app.pipeline.worker
+
+  rq-dashboard:
+    image: eoranged/rq-dashboard:latest
+    container_name: jsm_rq_dashboard_prod
+    restart: always
+    environment:
+      RQ_DASHBOARD_REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+    ports:
+      - "${RQ_DASHBOARD_PORT:-9181}:9181"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - jsm_global_network
+
+volumes:
+  redis_data_prod:
+  storage_prod:
+
+# Shared network for cross-service communication (e.g. jsm_fe, sso_auth)
+networks:
+  jsm_global_network:
+    name: jsm_global_network
+    driver: bridge

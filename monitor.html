@@ -560,7 +560,7 @@
             <span class="version-tag">NLP Model Training</span>
           </h1>
           <div class="subtitle">
-            Theo dõi tự động 900 bài báo thuần Open Access (5 Tạp chí) • MinIO Raw Storage • GROBID TEI-XML
+            Theo dõi tự động 900 bài báo thuần Open Access (5 Tạp chí) • Cloudinary Raw Storage • PyMuPDF4LLM & Firestore
           </div>
         </div>
       </div>
@@ -589,7 +589,7 @@
       </div>
 
       <div class="stat-card emerald">
-        <div class="stat-label">Đã Chuẩn Hóa (PostgreSQL)</div>
+        <div class="stat-label">Đã Chuẩn Hóa (Firestore)</div>
         <div class="stat-value" id="valNormalized">
           0 <span class="stat-sub" id="valNormalizedPct">(0%)</span>
         </div>
@@ -599,7 +599,7 @@
       </div>
 
       <div class="stat-card cyan">
-        <div class="stat-label">Tệp Thô Lưu Trữ (MinIO)</div>
+        <div class="stat-label">Tệp Thô Lưu Trữ (Cloudinary)</div>
         <div class="stat-value" id="valMinio">
           0 <span class="stat-sub" id="valMinioSize">(0 MB)</span>
         </div>
@@ -611,10 +611,10 @@
       <div class="stat-card amber">
         <div class="stat-label">Hạ Tầng Trích Xuất</div>
         <div class="stat-value" id="valInfrastructure">
-          GROBID <span class="stat-sub" id="valGrobidStatus">Kiểm tra...</span>
+          PyMuPDF4LLM <span class="stat-sub" id="valParserStatus">Kiểm tra...</span>
         </div>
         <div class="stat-meta">
-          <span>Docker Container • Cổng 8070</span>
+          <span>FastAPI Microservice • Cổng 8075</span>
         </div>
       </div>
     </div>
@@ -649,7 +649,7 @@
             <th>Trạng Thái</th>
             <th>Tiêu Đề Bài Báo</th>
             <th>DOI</th>
-            <th>Tệp Lưu Trữ MinIO</th>
+            <th>Tệp Lưu Trữ Cloudinary</th>
             <th>Thời Gian</th>
           </tr>
         </thead>
@@ -717,13 +717,16 @@
       const pct = Math.min(100, Math.round((norm / target) * 100));
 
       document.getElementById('valNormalized').innerHTML = `${norm} <span class="stat-sub">(${pct}%)</span>`;
-      document.getElementById('valMinio').innerHTML = `${summary.minio_raw_files || 0} <span class="stat-sub">(${summary.minio_size_mb || 0} MB)</span>`;
+      const rawCount = summary.raw_files !== undefined ? summary.raw_files : (summary.minio_raw_files || 0);
+      const rawSize = summary.raw_size_mb !== undefined ? summary.raw_size_mb : (summary.minio_size_mb || 0);
+      document.getElementById('valMinio').innerHTML = `${rawCount} <span class="stat-sub">(${rawSize} MB)</span>`;
       
-      const grobidEl = document.getElementById('valGrobidStatus');
-      if (summary.grobid_alive) {
-        grobidEl.innerHTML = '<span style="color: var(--emerald); font-weight:700;">● Online</span>';
+      const parserEl = document.getElementById('valParserStatus') || document.getElementById('valGrobidStatus');
+      const isParserAlive = summary.pdf_parser_alive !== undefined ? summary.pdf_parser_alive : summary.grobid_alive;
+      if (isParserAlive) {
+        parserEl.innerHTML = '<span style="color: var(--emerald); font-weight:700;">● Online</span>';
       } else {
-        grobidEl.innerHTML = '<span style="color: var(--rose); font-weight:700;">○ Offline</span>';
+        parserEl.innerHTML = '<span style="color: var(--rose); font-weight:700;">○ Offline</span>';
       }
 
       // Overall Progress Bar

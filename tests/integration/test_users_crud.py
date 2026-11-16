@@ -1,16 +1,14 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_admin
-from app.modules.users.models import User
+from app.db.repositories.user_repo import user_repo
 
 
-def test_users_crud_lifecycle_and_admin_protection(client: TestClient, db_session: Session):
-    admin = User(email="admin@test.com", full_name="Admin", role="admin", is_active=True)
-    db_session.add(admin)
-    db_session.commit()
-    db_session.refresh(admin)
+def test_users_crud_lifecycle_and_admin_protection(client: TestClient):
+    admin = user_repo.create_user(
+        email="admin@test.com", full_name="Admin", role="ADMIN", is_active=True
+    )
 
     assert isinstance(client.app, FastAPI)
     client.app.dependency_overrides[get_current_user] = lambda: admin
@@ -24,7 +22,7 @@ def test_users_crud_lifecycle_and_admin_protection(client: TestClient, db_sessio
     assert len(data) >= 1
 
     # Find the admin user
-    admin_user = next((u for u in data if u["role"] == "admin" and u["is_active"] is True), None)
+    admin_user = next((u for u in data if u["role"] == "ADMIN" and u["is_active"] is True), None)
     assert admin_user is not None
     admin_id = admin_user["id"]
 
@@ -42,7 +40,7 @@ def test_users_crud_lifecycle_and_admin_protection(client: TestClient, db_sessio
     assert create_res.status_code == 201
     created_user = create_res.json()["data"]
     user_id = created_user["id"]
-    assert created_user["role"].lower() == "student"
+    assert created_user["role"].upper() == "STUDENT"
     assert created_user["is_active"] is True
 
     # 3. Update role to lecturer
@@ -51,7 +49,7 @@ def test_users_crud_lifecycle_and_admin_protection(client: TestClient, db_sessio
         json={"role": "lecturer"},
     )
     assert patch_role_res.status_code == 200
-    assert patch_role_res.json()["data"]["role"].lower() == "lecturer"
+    assert patch_role_res.json()["data"]["role"].upper() == "LECTURER"
 
     # 4. Update status to suspended (is_active = False)
     patch_status_res = client.patch(

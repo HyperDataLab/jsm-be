@@ -33,20 +33,15 @@ class Settings(BaseSettings):
 
     # ── 2. API Prefix ─────────────────────────────────────────────
     API_V1_PREFIX: str = "/api/v1"
-
-    # ── 3. Database (PostgreSQL) ──────────────────────────────────
-    DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:5432/jsm_db"
-    POSTGRES_USER: str = "postgres"
-    POSTGRES_PASSWORD: str = "postgres"
-    POSTGRES_DB: str = "jsm_db"
-    POSTGRES_PORT: int = 5432
+    DATABASE_URL: str = "sqlite:///./dev.db"
 
     # ── 4. Security & JWT & SSO ───────────────────────────────────
     SECRET_KEY: str = "dev-secret-key-do-not-use-in-production"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
-    SSO_ISSUER_URL: str = "https://auth-api.hyperdatalab.org"
+    SSO_ISSUER_URL: str = "https://rpr-grobid-gateway.hpl-storage.workers.dev"
+    SSO_CACHE_TTL_SECONDS: int = 600
 
     # ── 5. CORS ───────────────────────────────────────────────────
     CORS_ORIGINS: list[str] = [
@@ -64,21 +59,26 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6380/0"
     REDIS_PORT: int = 6380
 
-    # ── 8. Ephemeral / Canonical Object Storage (MinIO) ───────────
-    MINIO_ENDPOINT: str = "localhost:9000"
-    MINIO_ACCESS_KEY: str = "minioadmin"
-    MINIO_SECRET_KEY: str = "minioadminpassword"
-    MINIO_BUCKET_NAME: str = "jsm-articles"
-    MINIO_PREFIX: str = "raw"
-    MINIO_SECURE: bool = False
-    MINIO_PORT: int = 9000
-    MINIO_CONSOLE_PORT: int = 9001
-    MINIO_BROWSER: str = "off"
+    # ── 8. Canonical Object Storage (Cloudinary) ──────────────────
+    CLOUDINARY_CLOUD_NAME: str | None = None
+    CLOUDINARY_API_KEY: str | None = None
+    CLOUDINARY_API_SECRET: str | None = None
+    CLOUDINARY_FOLDER: str = "jsm-articles"
+    CLOUDINARY_SECURE: bool = True
+
+    STORAGE_PREFIX: str = "raw"
     AUTO_CLEANUP_RAW_FILES: bool = False
 
     @property
     def minio_prefix(self) -> str:
-        return self.MINIO_PREFIX
+        """Backward compatibility property returning STORAGE_PREFIX."""
+        return self.STORAGE_PREFIX
+
+    @property
+    def is_cloudinary_configured(self) -> bool:
+        return bool(
+            self.CLOUDINARY_CLOUD_NAME and self.CLOUDINARY_API_KEY and self.CLOUDINARY_API_SECRET
+        )
 
     @property
     def local_data_dir(self) -> Path:
@@ -94,7 +94,10 @@ class Settings(BaseSettings):
         root.mkdir(parents=True, exist_ok=True)
         return root
 
-    # ── 9. PDF to TEI-XML Extraction (GROBID) ─────────────────────
+    # ── 9. PDF Extraction (PyMuPDF4LLM Microservice & GROBID) ──────
+    PDF_PARSER_URL: str = "http://localhost:8075"
+    PDF_PARSER_TIMEOUT: float = 60.0
+    DOCKER_PDF_PARSER_URL: str = "http://pdf-parser:8000"
     GROBID_URL: str = "http://localhost:8070"
     GROBID_PORT: int = 8070
     GROBID_JAVA_OPTS: str = "-Xmx2g -Xms512m"
@@ -106,16 +109,13 @@ class Settings(BaseSettings):
     PIPELINE_CHUNK_SIZE: int = 30
     PIPELINE_CONCURRENCY: int = 5
 
-    # ── 11. Database Management UI (pgAdmin 4) ────────────────────
-    PGADMIN_PORT: int = 5050
-    PGADMIN_DEFAULT_EMAIL: str = "admin@jsm.dev"
-    PGADMIN_DEFAULT_PASSWORD: str = "admin"
-
     # ── 12. Docker Internal Network URLs ──────────────────────────
-    DOCKER_DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@db:5432/jsm_db"
     DOCKER_REDIS_URL: str = "redis://redis:6379/0"
-    DOCKER_MINIO_ENDPOINT: str = "minio:9000"
-    DOCKER_GROBID_URL: str = "http://grobid:8070"
+
+    # ── 13. Firebase Firestore Database ───────────────────────────
+    FIREBASE_PROJECT_ID: str = "food-tour-b997a"
+    FIREBASE_CREDENTIALS_PATH: str = "firebase-credentials.json"
+    FIREBASE_CREDENTIALS_JSON: str | None = None
 
     @property
     def is_development(self) -> bool:

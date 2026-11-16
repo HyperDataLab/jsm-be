@@ -1,14 +1,15 @@
 import json
-import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
 
 from app.common.responses.response import SuccessResponse
-from app.core.database import get_db
 from app.core.dependencies import get_current_user, get_optional_current_user
 from app.core.offline import ensure_openalex_available
+from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.journal_config_repo import journal_config_repo
+from app.db.repositories.journal_repo import journal_repo
 from app.modules.student.schemas import (
     EvaluationDetailSchema,
     EvaluationHistoryResponseSchema,
@@ -16,40 +17,39 @@ from app.modules.student.schemas import (
     ManuscriptCheckResultResponse,
 )
 from app.modules.student.service import StudentManuscriptService
-from app.modules.users.models import User
 
 router = APIRouter(prefix="/student", tags=["Student Manuscript Checker"])
 
 
 @router.get("/available-journals", response_model=SuccessResponse[list[dict]])
-def get_available_journals(db: Session = Depends(get_db)):
+def get_available_journals():
     """
     Get list of journals that have been configured.
     Used by the student manuscript checker to populate the target journal dropdown.
     """
-    from app.modules.journals.models import Journal, JournalConfiguration
-
-    # Query journals that have an active configuration
-    rows = (
-        db.query(Journal, JournalConfiguration)
-        .join(JournalConfiguration, Journal.id == JournalConfiguration.journal_id)
-        .filter(JournalConfiguration.is_active.is_(True))
-        .all()
-    )
+    all_configs = [
+        c for c in journal_config_repo.collection.stream() if c.to_dict().get("is_active")
+    ]
 
     result = []
     seen_ids = set()
-    for j, cfg in rows:
-        j_id = str(j.id)
+    for cfg in all_configs:
+        cfg_dict = cfg.to_dict()
+        j_id = str(cfg_dict.get("journal_id"))
         if j_id in seen_ids:
             continue
+
+        j = journal_repo.get_by_id(j_id)
+        if not j:
+            continue
+
         seen_ids.add(j_id)
         result.append(
             {
                 "id": j_id,
                 "title": j.title,
                 "openalex_id": j.openalex_id,
-                "domain": j.field or cfg.domain,
+                "domain": j.field or cfg_dict.get("domain"),
                 "issn_l": j.issn_l,
             }
         )
@@ -62,8 +62,7 @@ async def check_student_manuscript(
     file: UploadFile = File(...),
     target_journal_id: str = Form(...),
     include_exemplars: str = Form(default="true"),
-    current_user: User | None = Depends(get_optional_current_user),
-    db: Session = Depends(get_db),
+    current_user: FirestoreDocument | None = Depends(get_optional_current_user),
 ):
     """
     Check student manuscript against target journal style profile.
@@ -78,8 +77,7 @@ async def check_student_manuscript(
         filename=file.filename or "manuscript.txt",
         target_journal_id=target_journal_id,
         include_exemplars=is_include_exemplars,
-        db=db,
-        user_id=current_user.id if current_user else None,
+        user_id=str(current_user.id) if current_user else None,
     )
 
     return SuccessResponse(data=result, message="Manuscript checked successfully.")
@@ -90,8 +88,7 @@ async def check_student_manuscript_stream(
     file: UploadFile = File(...),
     target_journal_id: str = Form(...),
     include_exemplars: str = Form(default="true"),
-    current_user: User | None = Depends(get_optional_current_user),
-    db: Session = Depends(get_db),
+    current_user: FirestoreDocument | None = Depends(get_optional_current_user),
 ):
     """
     Check student manuscript and yield Server-Sent Events (SSE) for pipeline progress.
@@ -100,7 +97,7 @@ async def check_student_manuscript_stream(
     ensure_openalex_available()
     file_bytes = await file.read()
     is_include_exemplars = str(include_exemplars).strip().lower() in ("true", "1", "yes")
-    user_id = current_user.id if current_user else None
+    user_id = str(current_user.id) if current_user else None
 
     def event_generator():
         for event in StudentManuscriptService.check_manuscript_stream(
@@ -108,7 +105,6 @@ async def check_student_manuscript_stream(
             filename=file.filename or "manuscript.txt",
             target_journal_id=target_journal_id,
             include_exemplars=is_include_exemplars,
-            db=db,
             user_id=user_id,
         ):
             yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
@@ -124,23 +120,48 @@ async def check_student_manuscript_stream(
     )
 
 
-@router.get("/evaluations", response_model=SuccessResponse[EvaluationHistoryResponseSchema])
-def get_evaluation_history(
-    page: int = Query(default=1, ge=1),
-    limit: int = Query(default=10, ge=1, le=100),
-    sort: str = Query(default="newest"),
-    journal: str | None = Query(default=None),
-    compatibility: str | None = Query(default=None),
-    search: str | None = Query(default=None),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+@router.post(
+    "/manuscript/recommend", response_model=SuccessResponse[JournalRecommendationResponseSchema]
+)
+async def recommend_journals_for_manuscript(
+    file: UploadFile | None = File(None),
+    evaluation_id: str | None = Form(None),
+    current_user: FirestoreDocument | None = Depends(get_optional_current_user),
 ):
     """
-    List paginated manuscript evaluation history strictly scoped to the authenticated user.
+    Recommend target journals based on a manuscript's style profile.
+    Accepts EITHER a new manuscript file OR an existing evaluation_id to reuse its parsed profile.
+    """
+    file_bytes = await file.read() if file else None
+    filename = file.filename if file else None
+    user_id = str(current_user.id) if current_user else None
+
+    result = StudentManuscriptService.recommend_journals(
+        file_bytes=file_bytes,
+        filename=filename,
+        evaluation_id=evaluation_id,
+        user_id=user_id,
+    )
+
+    return SuccessResponse(data=result, message="Journal recommendations generated.")
+
+
+@router.get("/evaluations", response_model=SuccessResponse[EvaluationHistoryResponseSchema])
+@router.get("/evaluations/history", response_model=SuccessResponse[EvaluationHistoryResponseSchema])
+def list_evaluations_history(
+    page: int = Query(1, ge=1),
+    limit: int = Query(10, ge=1, le=100),
+    sort: str = Query("newest", description="newest, oldest, score_desc, score_asc"),
+    journal: str | None = Query(None, description="Filter by journal name"),
+    compatibility: str | None = Query(None, description="Filter by compatibility level"),
+    search: str | None = Query(None, description="Search in file name or journal name"),
+    current_user: FirestoreDocument = Depends(get_current_user),
+):
+    """
+    List manuscript evaluation history for the current authenticated user.
     """
     data = StudentManuscriptService.list_evaluations(
-        db=db,
-        user_id=current_user.id,
+        user_id=str(current_user.id),
         page=page,
         limit=limit,
         sort=sort,
@@ -151,56 +172,45 @@ def get_evaluation_history(
     return SuccessResponse(data=data, message="Retrieved evaluation history.")
 
 
-@router.get("/evaluations/stats", response_model=SuccessResponse[dict])
-def get_evaluation_stats(
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+@router.get("/evaluations/stats", response_model=SuccessResponse[dict[str, Any]])
+def get_evaluations_stats(
+    current_user: FirestoreDocument = Depends(get_current_user),
 ):
     """
-    Get summary statistics for the authenticated user's evaluations.
+    Get aggregated statistics for the current user's evaluations.
     """
-    stats = StudentManuscriptService.get_evaluation_stats(
-        db=db,
-        user_id=current_user.id,
-    )
-    return SuccessResponse(data=stats, message="Retrieved evaluation statistics.")
+    stats = StudentManuscriptService.get_evaluation_stats(user_id=str(current_user.id))
+    return SuccessResponse(data=stats, message="Retrieved evaluation stats.")
 
 
 @router.get("/evaluations/{evaluation_id}", response_model=SuccessResponse[EvaluationDetailSchema])
 def get_evaluation_detail(
-    evaluation_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    evaluation_id: str,
+    current_user: FirestoreDocument = Depends(get_current_user),
 ):
     """
-    Retrieve full snapshot of a specific manuscript evaluation.
-    Verifies user ownership to prevent unauthorized access.
+    Retrieve full details of a specific evaluation snapshot.
     """
-    evaluation = StudentManuscriptService.get_evaluation_detail(
-        db=db,
+    eval_doc = StudentManuscriptService.get_evaluation_detail(
         evaluation_id=evaluation_id,
-        user_id=current_user.id,
+        user_id=str(current_user.id),
     )
-    return SuccessResponse(data=evaluation, message="Retrieved evaluation details.")
+    return SuccessResponse(data=eval_doc.to_dict(), message="Retrieved evaluation details.")
 
 
-@router.delete("/evaluations/{evaluation_id}", response_model=SuccessResponse[dict])
+@router.delete("/evaluations/{evaluation_id}", response_model=SuccessResponse[None])
 def delete_evaluation(
-    evaluation_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    evaluation_id: str,
+    current_user: FirestoreDocument = Depends(get_current_user),
 ):
     """
-    Delete a specific evaluation belonging to the authenticated user.
+    Delete a specific evaluation from history.
     """
     StudentManuscriptService.delete_evaluation(
-        db=db,
         evaluation_id=evaluation_id,
-        user_id=current_user.id,
+        user_id=str(current_user.id),
     )
-    return SuccessResponse(
-        data={"deleted": True, "id": str(evaluation_id)}, message="Đã xóa kết quả đánh giá."
-    )
+    return SuccessResponse(data=None, message="Xóa bản đánh giá thành công.")
 
 
 @router.post(
@@ -208,9 +218,8 @@ def delete_evaluation(
 )
 async def get_journal_recommendations(
     file: UploadFile | None = File(None),
-    evaluation_id: uuid.UUID | None = Form(None),
-    current_user: User | None = Depends(get_optional_current_user),
-    db: Session = Depends(get_db),
+    evaluation_id: str | None = Form(None),
+    current_user: FirestoreDocument | None = Depends(get_optional_current_user),
 ):
     """
     Generate ranked journal recommendations strictly against journals available in our database.
@@ -224,11 +233,10 @@ async def get_journal_recommendations(
         filename = file.filename
 
     result = StudentManuscriptService.recommend_journals(
-        db=db,
         file_bytes=file_bytes,
         filename=filename,
         evaluation_id=evaluation_id,
-        user_id=current_user.id if current_user else None,
+        user_id=str(current_user.id) if current_user else None,
     )
 
     return SuccessResponse(data=result, message="Gợi ý tạp chí phù hợp đã được tạo thành công.")

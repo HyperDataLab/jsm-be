@@ -25,9 +25,9 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]  # allow assert in tests
-"**/tests/**" = ["S101"]  # allow assert in all subfolder tests
-"app/scripts/**" = ["T201", "E501"]  # allow prints and long lines in scripts
+"tests/**" = ["S101", "S311"]  # allow assert and pseudo-random in tests
+"**/tests/**" = ["S101", "S311"]  # allow assert in all subfolder tests
+"app/scripts/**" = ["T201", "E501", "S311"]  # allow prints, long lines, and pseudo-random in scripts
 "app/pipeline/**" = ["T201"]  # allow prints in pipeline scripts
 
 [tool.ruff.format]
