@@ -2,6 +2,8 @@ import uuid
 from typing import Any
 
 from app.common.exceptions.http_exceptions import BadRequestException, NotFoundException
+from app.core.config import settings
+from app.core.offline import ensure_openalex_available
 from app.db.repositories.base import FirestoreDocument
 from app.db.repositories.journal_config_repo import journal_config_repo
 from app.db.repositories.journal_repo import journal_repo
@@ -38,9 +40,9 @@ class JournalService:
         cited_by_count = req.cited_by_count
         if (works_count == 0 or cited_by_count == 0) and req.issn_l:
             try:
+                if settings.LOCAL_MODE:
+                    ensure_openalex_available()
                 import httpx
-
-                from app.core.config import settings
 
                 url = f"https://api.openalex.org/sources?filter=issn:{req.issn_l}&mailto={settings.OPENALEX_EMAIL}"
                 r = httpx.get(url, timeout=4.0)

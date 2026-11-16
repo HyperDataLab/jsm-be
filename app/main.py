@@ -2,6 +2,7 @@
 FastAPI Application Entrypoint - System Journal Miner (Hyperdatalab).
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -18,8 +19,23 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Firestore doesn't require explicit schema creation
+    if settings.LOCAL_MODE:
+        try:
+            from app.core.database import Base, get_engine
+            from app.modules.student import models as _student_models  # noqa: F401
+            from app.modules.users import models as _user_models  # noqa: F401
+
+            Base.metadata.create_all(bind=get_engine())
+            from app.pipeline.local_jobs import start_pending_jobs
+
+            start_pending_jobs()
+        except Exception as e:
+            logger.warning(f"Database table check warning: {e}")
     yield
+    if settings.LOCAL_MODE:
+        from app.pipeline.local_jobs import stop
+
+        stop()
 
 
 def create_app() -> FastAPI:
@@ -32,6 +48,15 @@ def create_app() -> FastAPI:
         openapi_url="/openapi.json",
         lifespan=lifespan,
     )
+
+    local_data_lock = asyncio.Lock()
+
+    @app.middleware("http")
+    async def serialize_local_data_operations(request, call_next):
+        if settings.LOCAL_MODE:
+            async with local_data_lock:
+                return await call_next(request)
+        return await call_next(request)
 
     # ── CORS Middleware ───────────────────────────────────────────
     cors_origins = list(settings.CORS_ORIGINS)
@@ -65,6 +90,7 @@ def create_app() -> FastAPI:
             "system": "System Journal Miner",
             "organization": "Hyperdatalab",
             "environment": settings.ENVIRONMENT,
+            "local_mode": settings.LOCAL_MODE,
             "version": "1.0.0",
         }
 

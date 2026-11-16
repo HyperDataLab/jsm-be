@@ -1,6 +1,7 @@
 import httpx
 
 from app.core.config import settings
+from app.core.offline import ensure_openalex_available
 from app.db.repositories.job_repo import job_repo
 from app.db.repositories.journal_config_repo import journal_config_repo
 from app.db.repositories.journal_repo import journal_repo
@@ -19,6 +20,7 @@ class OpenAlexService:
         page: int = 1,
         per_page: int = 20,
     ) -> OpenAlexSearchResponse:
+        ensure_openalex_available()
         url = f"{settings.OPENALEX_BASE_URL}/sources"
         params: dict[str, str | int] = {
             "filter": "type:journal",

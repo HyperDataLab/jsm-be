@@ -6,11 +6,6 @@ import nltk
 from app.db.repositories.job_article_repo import job_article_repo
 from app.modules.journals.models import ArticleStatus
 
-try:
-    nltk.data.find("tokenizers/punkt")
-except LookupError:
-    nltk.download("punkt", quiet=True)
-
 
 class NormalizerStage:
     @classmethod
@@ -37,19 +32,12 @@ class NormalizerStage:
 
     @classmethod
     def split_sentences(cls, text: str) -> list[str]:
-        try:
-            return nltk.sent_tokenize(text)
-        except Exception:
-            # Fallback regex splitter
-            sentences = re.split(r"(?<=[.!?]) +", text)
-            return [s.strip() for s in sentences if s.strip()]
+        sentences = re.split(r"(?<=[.!?])\s+", text)
+        return [sentence.strip() for sentence in sentences if sentence.strip()]
 
     @classmethod
     def tokenize(cls, sentence: str) -> list[str]:
-        try:
-            return nltk.word_tokenize(sentence)
-        except Exception:
-            return sentence.split()
+        return re.findall(r"\b[\w'-]+\b", sentence)
 
     @classmethod
     def run(

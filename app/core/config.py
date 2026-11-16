@@ -5,6 +5,9 @@ Uses pydantic-settings to provide type-safe, validated configuration
 with automatic .env file loading.
 """
 
+import os
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +27,9 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     API_PORT: int = 8000
+    LOCAL_MODE: bool = False
+    LOCAL_DATA_DIR: str | None = None
+    LOCAL_SESSION_DAYS: int = 7
 
     # ── 2. API Prefix ─────────────────────────────────────────────
     API_V1_PREFIX: str = "/api/v1"
@@ -72,10 +78,28 @@ class Settings(BaseSettings):
             self.CLOUDINARY_CLOUD_NAME and self.CLOUDINARY_API_KEY and self.CLOUDINARY_API_SECRET
         )
 
-    # ── 9. PDF Extraction (PyMuPDF4LLM Microservice) ──────────────
+    @property
+    def local_data_dir(self) -> Path:
+        if self.LOCAL_DATA_DIR:
+            root = Path(self.LOCAL_DATA_DIR).expanduser()
+        else:
+            base = (
+                os.environ.get("LOCALAPPDATA")
+                or os.environ.get("XDG_DATA_HOME")
+                or (Path.home() / ".local" / "share")
+            )
+            root = Path(base) / "HyperDataLab" / "JSM"
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+
+    # ── 9. PDF Extraction (PyMuPDF4LLM Microservice & GROBID) ──────
     PDF_PARSER_URL: str = "http://localhost:8075"
     PDF_PARSER_TIMEOUT: float = 60.0
     DOCKER_PDF_PARSER_URL: str = "http://pdf-parser:8000"
+    GROBID_URL: str = "http://localhost:8070"
+    GROBID_PORT: int = 8070
+    GROBID_JAVA_OPTS: str = "-Xmx2g -Xms512m"
+    GROBID_TIMEOUT: float = 120.0
 
     # ── 10. Pipeline Execution & Network Tuning ───────────────────
     HTTP_DOWNLOAD_TIMEOUT: float = 30.0

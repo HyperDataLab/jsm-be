@@ -1,5 +1,17 @@
+# Git and local tooling
+.git/
+.gitignore
+.github/
+.codegraph/
+.agents/
+.claude/
+.codex/
+.vscode/
+.idea/
+
+# Local Python environments and caches
 __pycache__/
-*.pyc
+*.py[cod]
 *.pyo
 *.pyd
 .Python
@@ -8,31 +20,28 @@ venv/
 .venv/
 env.bak/
 venv.bak/
-.agents/
+.uv-cache/
+.uv-python/
+.pytest_cache/
+.ruff_cache/
 
-# Storage / Artifacts
+# Storage and logs
 storage/
 temp/
 logs/
 *.log
 
-# Git
-.git/
-.gitignore
-.github/
-
-# IDE
-.vscode/
-.idea/
-
-# Environment and secrets
+# Local secrets (Compose still reads .env through env_file)
 .env
 .env.*
+!.env.example
 firebase-credentials.json
 *.pem
 
-# Tests
+# Tests and coverage
 tests/
-.pytest_cache/
 coverage.xml
 htmlcov/
+
+# Windows-only packaging is not used by the Linux container
+packaging/windows/

@@ -32,13 +32,17 @@ class StorageService:
         self.client = None
         self.use_cloudinary: bool = False
 
-        self.base_storage_dir: str = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage"
-        )
-        self.local_root: str = os.path.join(self.base_storage_dir, "raw")
+        if settings.LOCAL_MODE:
+            self.base_storage_dir: str = str(settings.local_data_dir)
+            self.local_root: str = str(settings.local_data_dir / "raw")
+        else:
+            self.base_storage_dir: str = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage"
+            )
+            self.local_root: str = os.path.join(self.base_storage_dir, "raw")
         os.makedirs(self.local_root, exist_ok=True)
 
-        if CLOUDINARY_AVAILABLE and settings.is_cloudinary_configured:
+        if not settings.LOCAL_MODE and CLOUDINARY_AVAILABLE and settings.is_cloudinary_configured:
             try:
                 cloudinary.config(
                     cloud_name=settings.CLOUDINARY_CLOUD_NAME,
@@ -54,7 +58,7 @@ class StorageService:
                 print(f"[StorageService] Cloudinary init error ({e}), using local disk fallback.")
                 self.use_cloudinary = False
         else:
-            print("[StorageService] Cloudinary not configured, using local disk fallback.")
+            print("[StorageService] Cloudinary not configured or local mode, using local disk fallback.")
 
     @property
     def use_minio(self) -> bool:
@@ -119,22 +123,16 @@ class StorageService:
             except Exception as e:
                 print(f"[StorageService] Direct URL download failed for {object_name}: {e}")
 
-        # 2. Check local disk first (for speed and offline execution)
+        # 2. Local Disk Storage
         local_path = self._local_path(object_name)
-        if os.path.exists(local_path) and os.path.isfile(local_path):
+        if os.path.exists(local_path):
             with open(local_path, "rb") as f:
                 return f.read()
 
-        # Legacy double-raw path check
-        legacy_path = os.path.join(self.local_root, object_name.replace("/", os.sep))
-        if os.path.exists(legacy_path) and os.path.isfile(legacy_path):
-            with open(legacy_path, "rb") as f:
-                return f.read()
-
-        # 3. Retrieve from Cloudinary
+        # 3. Cloudinary Raw Asset
         if self.use_cloudinary:
-            public_id = self._format_public_id(object_name)
             try:
+                public_id = self._format_public_id(object_name)
                 url, _ = cloudinary.utils.cloudinary_url(
                     public_id,
                     resource_type="raw",
@@ -143,8 +141,11 @@ class StorageService:
                 resp = httpx.get(url, follow_redirects=True, timeout=30.0)
                 if resp.status_code == 200:
                     return resp.content
+            except Exception as e:
+                print(f"[StorageService] Cloudinary download error for {object_name}: {e}")
 
-                # Also try without folder prefix in case object_name already included it
+            # Try raw URL without folder prefix if already included
+            try:
                 clean_name = object_name.strip("/\\").replace("\\", "/")
                 url2, _ = cloudinary.utils.cloudinary_url(
                     clean_name,

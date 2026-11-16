@@ -4,13 +4,14 @@ from datetime import UTC, datetime
 
 from app.common.exceptions.http_exceptions import NotFoundException
 from app.core.config import settings
+from app.core.offline import ensure_openalex_available
 from app.db.repositories.base import FirestoreDocument
 from app.db.repositories.job_article_repo import job_article_repo
 from app.db.repositories.job_repo import job_repo
 from app.db.repositories.journal_config_repo import journal_config_repo
 from app.db.repositories.journal_repo import journal_repo
 from app.modules.journals.models import ArticleStatus, JobStatus
-from app.pipeline.queue import get_pipeline_queue
+from app.pipeline.queue import enqueue_pipeline_job, get_pipeline_queue
 from app.pipeline.runner import run_pipeline_for_job
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,8 @@ logger = logging.getLogger(__name__)
 class JobService:
     @staticmethod
     def trigger_analysis(config_id: str | uuid.UUID) -> FirestoreDocument:
+        if settings.LOCAL_MODE:
+            ensure_openalex_available()
         config = journal_config_repo.get_by_id(str(config_id))
         if not config:
             raise NotFoundException(f"Configuration with ID {config_id} not found")
@@ -35,9 +38,13 @@ class JobService:
         job = job_repo.create(job_id, data)
 
         try:
-            queue = get_pipeline_queue()
-            queue.enqueue(run_pipeline_for_job, job_id, job_timeout=settings.RQ_JOB_TIMEOUT)
-            logger.info(f"[JobService] Successfully enqueued job {job_id} to RQ analysis_pipeline")
+            if settings.LOCAL_MODE:
+                enqueue_pipeline_job(str(job.id))
+            else:
+                get_pipeline_queue().enqueue(
+                    run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT
+                )
+            logger.info(f"[JobService] Enqueued analysis job {job.id}")
         except Exception as e:
             logger.error(
                 f"[JobService] Redis/RQ unavailable, executing pipeline asynchronously or fallback: {e}"
@@ -102,6 +109,8 @@ class JobService:
 
     @staticmethod
     def retry_failed_articles(job_id: str | uuid.UUID) -> int:
+        if settings.LOCAL_MODE:
+            ensure_openalex_available()
         job = job_repo.get_by_id(str(job_id))
         if not job:
             raise NotFoundException(f"Analysis job with ID {job_id} not found")
@@ -131,9 +140,13 @@ class JobService:
         )
 
         try:
-            queue = get_pipeline_queue()
-            queue.enqueue(run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT)
-            logger.info(f"[JobService] Successfully re-enqueued retry for job {job.id}")
+            if settings.LOCAL_MODE:
+                enqueue_pipeline_job(str(job.id))
+            else:
+                get_pipeline_queue().enqueue(
+                    run_pipeline_for_job, str(job.id), job_timeout=settings.RQ_JOB_TIMEOUT
+                )
+            logger.info(f"[JobService] Re-enqueued retry for job {job.id}")
         except Exception as e:
             logger.error(f"[JobService] Enqueue retry error: {e}")
 

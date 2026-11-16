@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.core.config import settings
+from app.core.offline import ensure_openalex_available
 from app.db.repositories.base import FirestoreDocument
 from app.db.repositories.job_article_repo import job_article_repo
 from app.db.repositories.job_repo import job_repo
@@ -52,6 +53,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
         job = refresh_job()
 
         # 1. HARVESTER: Harvest initial batch
+        ensure_openalex_available()
         print("[PipelineRunner] Stage 1: Harvesting metadata...")
         h_count = HarvesterStage.run(job)
 
@@ -114,6 +116,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
             # If queue is empty / short, and budget allows, harvest substitute slice from OpenAlex
             if len(batch) < needed and not is_exhausted and total_harvested < max_budget:
+                ensure_openalex_available()
                 harvest_needed = needed - len(batch)
                 new_articles, seen_dois, openalex_page, is_exhausted = HarvesterStage.harvest_batch(
                     job=job,
@@ -145,7 +148,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                 },
             )
             job = refresh_job()
-
+            ensure_openalex_available()
             f_count = FetcherStage.run(job, articles=batch, max_workers=concurrency)
             total_fetched += f_count
 

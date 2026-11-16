@@ -1,6 +1,12 @@
+import io
+import re
 from typing import Any
 
 from bs4 import BeautifulSoup
+try:
+    from pypdf import PdfReader
+except ImportError:
+    PdfReader = None
 
 from app.db.repositories.job_article_repo import job_article_repo
 from app.modules.journals.models import ArticleStatus
@@ -10,6 +16,14 @@ from app.pipeline.storage import storage_service
 
 
 class ParserStage:
+    _heading_pattern = re.compile(
+        r"^(?:(?:\d+(?:\.\d+)*|[IVX]+)[.)]?\s+)?"
+        r"(abstract|introduction|background|related work|literature review|"
+        r"materials and methods|methodology|methods|results?|discussion|"
+        r"limitations?|conclusion|acknowledg(?:e)?ments|references)\s*:?[.]?$",
+        re.IGNORECASE,
+    )
+
     @classmethod
     def clean_text(cls, text: str) -> str:
         import re
@@ -72,6 +86,47 @@ class ParserStage:
                     }
                 )
 
+        return sections
+
+    @classmethod
+    def parse_pdf_structure(cls, pdf_bytes: bytes) -> list[dict]:
+        """Extract headings and paragraphs with the bundled native PDF parser."""
+        if PdfReader is None:
+            return []
+        reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
+        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        if not text.strip():
+            return []
+
+        sections: list[dict] = []
+        section_title = "Main Content"
+        paragraphs: list[str] = []
+        current_lines: list[str] = []
+
+        def flush_paragraph() -> None:
+            paragraph = cls.clean_text(" ".join(current_lines))
+            current_lines.clear()
+            if len(paragraph) > 20:
+                paragraphs.append(paragraph)
+
+        def flush_section() -> None:
+            flush_paragraph()
+            if paragraphs:
+                sections.append({"title": section_title, "paragraphs": paragraphs.copy()})
+                paragraphs.clear()
+
+        for raw_line in text.splitlines():
+            line = re.sub(r"\s+", " ", raw_line).strip()
+            if not line:
+                flush_paragraph()
+                continue
+            if cls._heading_pattern.match(line) and len(line) < 100:
+                flush_section()
+                section_title = re.sub(r"^(?:\d+(?:\.\d+)*|[IVX]+)[.)]?\s+", "", line)
+                continue
+            current_lines.append(line)
+
+        flush_section()
         return sections
 
     @classmethod
@@ -158,7 +213,6 @@ class ParserStage:
                             article.update(updates)
                         job_article_repo.update(art_id, updates)
                         continue
-
                 if sections:
                     updates = {
                         "status": ArticleStatus.PARSED,

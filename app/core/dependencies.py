@@ -14,6 +14,7 @@ import jwt
 from fastapi import Depends, Header
 
 from app.core.config import settings
+from app.core.database import get_db
 from app.core.exceptions import ForbiddenException, UnauthorizedException
 from app.core.security import decode_token
 from app.db.repositories.base import FirestoreDocument
@@ -55,6 +56,11 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
     If the SSO server is reachable and recognizes the token, returns user profile.
     Falls back to decoding token claims for development/mock/offline testing.
     """
+    # A valid local desktop token is self-contained and must not call SSO.
+    payload = decode_token(token)
+    if payload and payload.get("token_use") == "local_session":
+        return payload
+
     # 1. Try Central SSO userinfo endpoint if configured
     if settings.SSO_ISSUER_URL:
         userinfo_url = f"{settings.SSO_ISSUER_URL.rstrip('/')}/api/v1/oidc/userinfo"
@@ -71,12 +77,11 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
         except Exception as e:
             logger.debug(f"SSO endpoint call unreachable or error: {e}. Attempting fallback.")
 
-    # 2. Try decoding token as JWT with local SECRET_KEY
-    payload = decode_token(token)
-    if payload:
-        return payload
+    # Desktop mode accepts only a locally signed session minted after SSO.
+    if settings.LOCAL_MODE:
+        raise UnauthorizedException(detail="Central SSO login is required while online.")
 
-    # 3. Fallback for testing/mock environments (decode unverified JWT claims)
+    # Development/test compatibility outside the installed desktop build.
     try:
         unverified = jwt.decode(token, options={"verify_signature": False})
         if "email" in unverified or "sub" in unverified:
@@ -85,6 +90,19 @@ def fetch_sso_user_profile(token: str) -> dict[str, Any]:
         pass
 
     raise UnauthorizedException(detail="Không thể xác thực token người dùng.")
+
+
+def fetch_online_sso_user_profile(token: str) -> dict[str, Any]:
+    """Validate a Central SSO token without accepting a cached local token."""
+    userinfo_url = f"{settings.SSO_ISSUER_URL.rstrip('/')}/api/v1/oidc/userinfo"
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            response = client.get(userinfo_url, headers={"Authorization": f"Bearer {token}"})
+        if response.status_code == 200 and isinstance(response.json(), dict):
+            return response.json()
+    except Exception as exc:
+        logger.info("Central SSO userinfo could not be reached: %s", exc)
+    raise UnauthorizedException(detail="Central SSO login is required while online.")
 
 
 def resolve_role_from_sso(profile: dict[str, Any]) -> str:
@@ -128,15 +146,8 @@ def resolve_role_from_sso(profile: dict[str, Any]) -> str:
     return "USER"
 
 
-def get_current_user(
-    token: str = Depends(get_token_from_header),
-) -> FirestoreDocument:
-    """
-    Authenticate the user via SSO token, synchronize user record to the
-    database, update their role based on group permissions, and return the User document.
-    """
-    profile = fetch_sso_user_profile(token)
-
+def sync_user_profile(profile: dict[str, Any], db: Any = None) -> FirestoreDocument:
+    """Create or update the local mirror of a profile validated by Central SSO."""
     email = profile.get("email")
     if not email:
         sub = profile.get("sub") or profile.get("id")
@@ -186,6 +197,13 @@ def get_current_user(
     return user
 
 
+def get_current_user(
+    token: str = Depends(get_token_from_header),
+) -> FirestoreDocument:
+    """Validate the bearer token and synchronize its effective SSO role."""
+    return sync_user_profile(fetch_sso_user_profile(token))
+
+
 def get_optional_current_user(
     token: str | None = Depends(get_optional_token_from_header),
 ) -> FirestoreDocument | None:
@@ -196,50 +214,7 @@ def get_optional_current_user(
         return None
     try:
         profile = fetch_sso_user_profile(token)
-        email = profile.get("email")
-        if not email:
-            sub = profile.get("sub") or profile.get("id")
-            if not sub:
-                return None
-            email = f"{sub}@sso.user"
-
-        email = str(email).strip().lower()
-        full_name = (
-            profile.get("name")
-            or profile.get("full_name")
-            or profile.get("preferred_username")
-            or email.split("@")[0]
-        )
-        assigned_role = resolve_role_from_sso(profile)
-
-        user = user_repo.get_by_email(email)
-        if not user:
-            user = user_repo.create_user(
-                email=email,
-                full_name=full_name,
-                role=assigned_role,
-                is_active=True,
-            )
-        else:
-            updated = False
-            update_payload = {}
-            if full_name and user.full_name != full_name:
-                update_payload["full_name"] = full_name
-                updated = True
-            # Match the required-auth path: an SSO profile without an admin
-            # claim must not overwrite a role explicitly set in Firestore.
-            if assigned_role == "ADMIN" and str(user.role).upper() != "ADMIN":
-                update_payload["role"] = assigned_role
-                updated = True
-            if updated:
-                updated_user = user_repo.update(str(user.id), update_payload)
-                if updated_user:
-                    user = updated_user
-
-        if not user or not user.is_active:
-            return None
-
-        return user
+        return sync_user_profile(profile)
     except Exception as e:
         logger.debug(f"Optional user auth failed: {e}")
         return None

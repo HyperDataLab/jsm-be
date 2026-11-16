@@ -6,6 +6,7 @@ from fastapi.responses import StreamingResponse
 
 from app.common.responses.response import SuccessResponse
 from app.core.dependencies import get_current_user, get_optional_current_user
+from app.core.offline import ensure_openalex_available
 from app.db.repositories.base import FirestoreDocument
 from app.db.repositories.journal_config_repo import journal_config_repo
 from app.db.repositories.journal_repo import journal_repo
@@ -67,6 +68,7 @@ async def check_student_manuscript(
     Check student manuscript against target journal style profile.
     Saves a persistent evaluation result snapshot if user is authenticated.
     """
+    ensure_openalex_available()
     file_bytes = await file.read()
     is_include_exemplars = str(include_exemplars).strip().lower() in ("true", "1", "yes")
 
@@ -92,6 +94,7 @@ async def check_student_manuscript_stream(
     Check student manuscript and yield Server-Sent Events (SSE) for pipeline progress.
     Saves a persistent evaluation result snapshot if user is authenticated.
     """
+    ensure_openalex_available()
     file_bytes = await file.read()
     is_include_exemplars = str(include_exemplars).strip().lower() in ("true", "1", "yes")
     user_id = str(current_user.id) if current_user else None
@@ -208,3 +211,32 @@ def delete_evaluation(
         user_id=str(current_user.id),
     )
     return SuccessResponse(data=None, message="Xóa bản đánh giá thành công.")
+
+
+@router.post(
+    "/recommendations", response_model=SuccessResponse[JournalRecommendationResponseSchema]
+)
+async def get_journal_recommendations(
+    file: UploadFile | None = File(None),
+    evaluation_id: str | None = Form(None),
+    current_user: FirestoreDocument | None = Depends(get_optional_current_user),
+):
+    """
+    Generate ranked journal recommendations strictly against journals available in our database.
+    Can either parse a new uploaded manuscript file or reuse features from a previous evaluation.
+    """
+    ensure_openalex_available()
+    file_bytes = None
+    filename = None
+    if file:
+        file_bytes = await file.read()
+        filename = file.filename
+
+    result = StudentManuscriptService.recommend_journals(
+        file_bytes=file_bytes,
+        filename=filename,
+        evaluation_id=evaluation_id,
+        user_id=str(current_user.id) if current_user else None,
+    )
+
+    return SuccessResponse(data=result, message="Gợi ý tạp chí phù hợp đã được tạo thành công.")
