@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
+from app.core.config import settings
 from app.core.firebase import get_firestore_client
 
 logger = logging.getLogger("app.db.repositories")
@@ -62,6 +63,10 @@ class BaseRepository:
 
     @property
     def db(self):
+        if settings.LOCAL_MODE:
+            from app.db.repositories.local_store import LocalDocumentStore
+
+            return LocalDocumentStore()
         return get_firestore_client()
 
     @property

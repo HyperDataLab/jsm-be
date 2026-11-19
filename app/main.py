@@ -22,10 +22,12 @@ async def lifespan(app: FastAPI):
     if settings.LOCAL_MODE:
         try:
             from app.core.database import Base, get_engine
+            from app.db.local_migrations import migrate_local_schema
             from app.modules.student import models as _student_models  # noqa: F401
             from app.modules.users import models as _user_models  # noqa: F401
 
             Base.metadata.create_all(bind=get_engine())
+            migrate_local_schema()
             from app.pipeline.local_jobs import start_pending_jobs
 
             start_pending_jobs()
