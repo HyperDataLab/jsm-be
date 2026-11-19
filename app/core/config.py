@@ -113,7 +113,7 @@ class Settings(BaseSettings):
     DOCKER_REDIS_URL: str = "redis://redis:6379/0"
 
     # ── 13. Firebase Firestore Database ───────────────────────────
-    FIREBASE_PROJECT_ID: str = "food-tour-b997a"
+    FIREBASE_PROJECT_ID: str = "hyperdatalab-27172"
     FIREBASE_CREDENTIALS_PATH: str = "firebase-credentials.json"
     FIREBASE_CREDENTIALS_JSON: str | None = None
 
