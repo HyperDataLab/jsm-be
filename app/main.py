@@ -208,8 +208,11 @@ def create_app() -> FastAPI:
                     norm, tot = 0, 0
                 return jid, (norm, tot)
 
-            with ThreadPoolExecutor(max_workers=min(8, len(selected_j))) as executor:
-                counts_map = dict(executor.map(fetch_journal_counts, selected_j))
+            counts_map = {}
+            if selected_j:
+                workers = max(1, min(8, len(selected_j)))
+                with ThreadPoolExecutor(max_workers=workers) as executor:
+                    counts_map = dict(executor.map(fetch_journal_counts, selected_j))
 
             journals_data = []
             for j in selected_j:

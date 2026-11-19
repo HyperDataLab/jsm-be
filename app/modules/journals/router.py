@@ -183,6 +183,12 @@ def get_local_journal(
     status_code=status.HTTP_201_CREATED,
     summary="Create mining configuration for a journal",
 )
+@router.post(
+    "/journal-configurations",
+    response_model=SuccessResponse[JournalConfigurationResponse],
+    status_code=status.HTTP_201_CREATED,
+    summary="Create mining configuration for a journal (alias)",
+)
 def create_configuration(
     req: JournalConfigurationCreate,
 ):
@@ -198,6 +204,11 @@ def create_configuration(
     response_model=SuccessResponse[list[JournalConfigurationResponse]],
     summary="List all journal configurations",
 )
+@router.get(
+    "/journal-configurations",
+    response_model=SuccessResponse[list[JournalConfigurationResponse]],
+    summary="List all journal configurations (alias)",
+)
 def list_configurations():
     configs = JournalService.list_configurations()
     return SuccessResponse(data=configs, message="Retrieved configurations list")
@@ -207,6 +218,11 @@ def list_configurations():
     "/configurations/{config_id}",
     response_model=SuccessResponse[JournalConfigurationResponse],
     summary="Get single configuration details",
+)
+@router.get(
+    "/journal-configurations/{config_id}",
+    response_model=SuccessResponse[JournalConfigurationResponse],
+    summary="Get single configuration details (alias)",
 )
 def get_configuration(
     config_id: uuid.UUID,
@@ -225,6 +241,16 @@ def get_configuration(
     response_model=SuccessResponse[JournalConfigurationResponse],
     summary="Update configuration parameters",
 )
+@router.patch(
+    "/journal-configurations/{config_id}",
+    response_model=SuccessResponse[JournalConfigurationResponse],
+    summary="Update configuration parameters (alias)",
+)
+@router.put(
+    "/journal-configurations/{config_id}",
+    response_model=SuccessResponse[JournalConfigurationResponse],
+    summary="Update configuration parameters (alias)",
+)
 def update_configuration(
     config_id: uuid.UUID,
     req: JournalConfigurationUpdate,
@@ -237,6 +263,11 @@ def update_configuration(
     "/configurations/{config_id}",
     response_model=SuccessResponse[None],
     summary="Delete a journal configuration",
+)
+@router.delete(
+    "/journal-configurations/{config_id}",
+    response_model=SuccessResponse[None],
+    summary="Delete a journal configuration (alias)",
 )
 def delete_configuration(
     config_id: uuid.UUID,
@@ -251,6 +282,24 @@ def delete_configuration(
     response_model=SuccessResponse[AnalysisJobResponse],
     status_code=status.HTTP_202_ACCEPTED,
     summary="Trigger end-to-end mining job for configuration",
+)
+@router.post(
+    "/configurations/{config_id}/analyze",
+    response_model=SuccessResponse[AnalysisJobResponse],
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Trigger end-to-end mining job for configuration (analyze alias)",
+)
+@router.post(
+    "/journal-configurations/{config_id}/trigger",
+    response_model=SuccessResponse[AnalysisJobResponse],
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Trigger end-to-end mining job for configuration (alias)",
+)
+@router.post(
+    "/journal-configurations/{config_id}/analyze",
+    response_model=SuccessResponse[AnalysisJobResponse],
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Trigger end-to-end mining job for configuration (alias)",
 )
 def trigger_analysis_job(
     config_id: uuid.UUID,
