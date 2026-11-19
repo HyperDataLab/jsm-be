@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import io
 import re
 from typing import Any
@@ -9,6 +10,7 @@ try:
 except ImportError:
     PdfReader = None
 
+from app.core.config import settings
 from app.db.repositories.job_article_repo import job_article_repo
 from app.modules.journals.models import ArticleStatus
 from app.pipeline.markdown_adapter import MarkdownSectionParser
@@ -131,10 +133,69 @@ class ParserStage:
         return sections
 
     @classmethod
+    def _process_article(cls, article: Any) -> tuple[str, dict[str, Any]]:
+        art_id = str(article.id if hasattr(article, "id") else article.get("id"))
+        raw_storage_path = (
+            article.raw_storage_path
+            if hasattr(article, "raw_storage_path")
+            else article.get("raw_storage_path")
+        )
+
+        if not raw_storage_path:
+            return art_id, {"status": ArticleStatus.FAILED, "error_message": "Missing storage path"}
+
+        try:
+            raw_bytes = storage_service.get_bytes(raw_storage_path)
+            if not raw_bytes:
+                return art_id, {"status": ArticleStatus.FAILED, "error_message": "Empty raw file"}
+
+            is_xml = (
+                raw_storage_path.endswith(".xml")
+                or raw_bytes.strip().startswith(b"<?xml")
+                or b"<article" in raw_bytes[:200]
+                or b"<TEI" in raw_bytes[:200]
+            )
+            is_md = raw_storage_path.endswith(".md")
+
+            if is_xml:
+                xml_data = raw_bytes.decode("utf-8", errors="ignore")
+                sections = cls.parse_xml_structure(xml_data)
+            elif is_md or not raw_bytes.startswith(b"%PDF"):
+                md_text = raw_bytes.decode("utf-8", errors="ignore")
+                sections = MarkdownSectionParser.parse_markdown_sections(md_text)
+            else:
+                try:
+                    parsed = pdf_parser_client.parse_pdf_sync(raw_bytes)
+                    md_text = parsed.get("markdown", "")
+                    sections = MarkdownSectionParser.parse_markdown_sections(md_text)
+                except Exception as exc:
+                    return art_id, {
+                        "status": ArticleStatus.FAILED,
+                        "error_message": f"PDF Parser error: {exc}",
+                    }
+
+            if sections:
+                return art_id, {
+                    "status": ArticleStatus.PARSED,
+                    "parsed_data": {"sections": sections},
+                    "error_message": None,
+                }
+            return art_id, {
+                "status": ArticleStatus.FAILED,
+                "error_message": "No valid textual sections could be parsed from document",
+            }
+        except Exception as exc:
+            return art_id, {
+                "status": ArticleStatus.FAILED,
+                "error_message": f"Parser error: {exc}",
+            }
+
+    @classmethod
     def run(
         cls,
         job: Any,
         articles: list[Any] | None = None,
+        max_workers: int | None = None,
     ) -> int:
         job_id_str = str(job.id if hasattr(job, "id") else job.get("id"))
 
@@ -147,108 +208,30 @@ class ParserStage:
                 if (a.status if hasattr(a, "status") else a.get("status")) == ArticleStatus.FETCHED
             ]
 
+        if not target_articles:
+            return 0
+
+        worker_limit = (
+            max_workers
+            if max_workers is not None
+            else getattr(settings, "PIPELINE_CONCURRENCY", 5)
+        )
+        worker_count = min(max(1, int(worker_limit)), len(target_articles))
         parsed_count = 0
 
-        for article in target_articles:
-            art_id = str(article.id if hasattr(article, "id") else article.get("id"))
-            raw_storage_path = (
-                article.raw_storage_path
-                if hasattr(article, "raw_storage_path")
-                else article.get("raw_storage_path")
-            )
-
-            if not raw_storage_path:
-                updates: dict[str, Any] = {
-                    "status": ArticleStatus.FAILED,
-                    "error_message": "Missing storage path",
-                }
+        # Parsing and storage reads are independent per paper. Keep repository writes
+        # on the coordinator thread because LOCAL_MODE uses SQLite.
+        with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="jsm-parser") as pool:
+            for article, (art_id, updates) in zip(
+                target_articles, pool.map(cls._process_article, target_articles), strict=True
+            ):
                 if hasattr(article, "status"):
-                    article.status = updates["status"]
-                    article.error_message = updates["error_message"]
+                    for name, value in updates.items():
+                        setattr(article, name, value)
                 elif isinstance(article, dict):
                     article.update(updates)
                 job_article_repo.update(art_id, updates)
-                continue
-
-            try:
-                raw_bytes = storage_service.get_bytes(raw_storage_path)
-                if not raw_bytes:
-                    updates = {"status": ArticleStatus.FAILED, "error_message": "Empty raw file"}
-                    if hasattr(article, "status"):
-                        article.status = updates["status"]
-                        article.error_message = updates["error_message"]
-                    elif isinstance(article, dict):
-                        article.update(updates)
-                    job_article_repo.update(art_id, updates)
-                    continue
-
-                is_xml = (
-                    raw_storage_path.endswith(".xml")
-                    or raw_bytes.strip().startswith(b"<?xml")
-                    or b"<article" in raw_bytes[:200]
-                    or b"<TEI" in raw_bytes[:200]
-                )
-                is_md = raw_storage_path.endswith(".md")
-
-                if is_xml:
-                    xml_data = raw_bytes.decode("utf-8", errors="ignore")
-                    sections = cls.parse_xml_structure(xml_data)
-                elif is_md or not raw_bytes.startswith(b"%PDF"):
-                    md_text = raw_bytes.decode("utf-8", errors="ignore")
-                    sections = MarkdownSectionParser.parse_markdown_sections(md_text)
-                else:
-                    # Fallback for any legacy or raw PDF
-                    try:
-                        parsed = pdf_parser_client.parse_pdf_sync(raw_bytes)
-                        md_text = parsed.get("markdown", "")
-                        sections = MarkdownSectionParser.parse_markdown_sections(md_text)
-                    except Exception as pe:
-                        updates = {
-                            "status": ArticleStatus.FAILED,
-                            "error_message": f"PDF Parser error: {str(pe)}",
-                        }
-                        if hasattr(article, "status"):
-                            article.status = updates["status"]
-                            article.error_message = updates["error_message"]
-                        elif isinstance(article, dict):
-                            article.update(updates)
-                        job_article_repo.update(art_id, updates)
-                        continue
-                if sections:
-                    updates = {
-                        "status": ArticleStatus.PARSED,
-                        "parsed_data": {"sections": sections},
-                        "error_message": None,
-                    }
-                    if hasattr(article, "status"):
-                        article.status = updates["status"]
-                        article.parsed_data = updates["parsed_data"]
-                        article.error_message = updates["error_message"]
-                    elif isinstance(article, dict):
-                        article.update(updates)
-                    job_article_repo.update(art_id, updates)
+                if updates["status"] == ArticleStatus.PARSED:
                     parsed_count += 1
-                else:
-                    updates = {
-                        "status": ArticleStatus.FAILED,
-                        "error_message": "No valid textual sections could be parsed from document",
-                    }
-                    if hasattr(article, "status"):
-                        article.status = updates["status"]
-                        article.error_message = updates["error_message"]
-                    elif isinstance(article, dict):
-                        article.update(updates)
-                    job_article_repo.update(art_id, updates)
-            except Exception as e:
-                updates = {
-                    "status": ArticleStatus.FAILED,
-                    "error_message": f"Parser error: {str(e)}",
-                }
-                if hasattr(article, "status"):
-                    article.status = updates["status"]
-                    article.error_message = updates["error_message"]
-                elif isinstance(article, dict):
-                    article.update(updates)
-                job_article_repo.update(art_id, updates)
 
         return parsed_count

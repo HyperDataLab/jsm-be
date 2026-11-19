@@ -102,6 +102,29 @@ def test_pdf_parser_client_is_alive_and_sync():
         assert md_text == "# Header\n\nContent paragraph."
 
 
+def test_pdf_parser_client_uses_pypdf_in_local_mode():
+    client = PdfParserClient()
+    page = MagicMock()
+    page.extract_text.return_value = (
+        "This is a complete research paragraph with enough selectable text "
+        "to verify that the local PDF parser can prepare content for normalization."
+    )
+    reader = MagicMock(pages=[page])
+
+    with (
+        patch("app.pipeline.pdf_parser_client.settings.LOCAL_MODE", True),
+        patch("app.pipeline.pdf_parser_client.PdfReader", return_value=reader) as pdf_reader,
+        patch("httpx.Client.post") as mock_post,
+    ):
+        result = client.parse_pdf_sync(b"%PDF-1.4 mock", filename="article.pdf")
+
+    assert result["filename"] == "article.pdf"
+    assert "complete research paragraph" in result["markdown"]
+    assert result["metadata"] == {"page_count": 1, "parser": "pypdf"}
+    pdf_reader.assert_called_once()
+    mock_post.assert_not_called()
+
+
 def test_markdown_to_tei_xml_conversion():
     from bs4 import BeautifulSoup
 

@@ -112,6 +112,7 @@ class JournalConfigurationResponse(BaseModel):
 # ── Analysis Job Schemas ─────────────────────────────────────────
 class JobMetricsResponse(BaseModel):
     total_articles: int = 0
+    target_articles: int = 300
     harvested: int = 0
     fetched: int = 0
     parsed: int = 0

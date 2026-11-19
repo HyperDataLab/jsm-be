@@ -106,6 +106,8 @@ def test_journal_crud_and_job_lifecycle(client: TestClient):
     assert res_arts.status_code == 200
 
     # 12. Retry Failed Articles
+    res_cancel = client.post(f"/api/v1/admin/analysis-jobs/{job_id}/cancel")
+    assert res_cancel.status_code == 200
     res_retry = client.post(f"/api/v1/admin/analysis-jobs/{job_id}/retry")
     assert res_retry.status_code == 200
 
