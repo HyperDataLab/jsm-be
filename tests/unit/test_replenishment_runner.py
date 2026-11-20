@@ -83,7 +83,7 @@ def test_runner_replenishment_on_failure():
     # In Batch 2, all 3 succeed
     norm_calls = 0
 
-    def mock_normalize(job, articles=None):
+    def mock_normalize(job, articles=None, *args, **kwargs):
         nonlocal norm_calls
         norm_calls += 1
         if norm_calls == 1:
@@ -207,7 +207,7 @@ def test_runner_keeps_replacing_candidates_until_target_is_reached():
         )
         return [article], seen_dois | {doi}, start_page + 1, None, False
 
-    def normalize_until_sixth_candidate(job, articles=None):
+    def normalize_until_sixth_candidate(job, articles=None, *args, **kwargs):
         nonlocal normalizer_calls
         normalizer_calls += 1
         if normalizer_calls <= 4:
