@@ -61,18 +61,19 @@ def test_runner_replenishment_on_failure():
     ]
 
     harvest_batches = [
-        (b1, {"10.1000/b1_0", "10.1000/b1_1"}, 2, False),
+        (b1, {"10.1000/b1_0", "10.1000/b1_1"}, 2, None, False),
         (
             b2,
             {"10.1000/b1_0", "10.1000/b1_1", "10.1000/b2_0", "10.1000/b2_1", "10.1000/b2_2"},
             3,
+            None,
             False,
         ),
     ]
 
     call_count = 0
 
-    def mock_harvest_batch(job, needed, seen_dois, start_page=1):
+    def mock_harvest_batch(job, needed, seen_dois, start_page=1, start_cursor=None):
         nonlocal call_count
         res = harvest_batches[call_count]
         call_count += 1
@@ -112,7 +113,7 @@ def test_runner_replenishment_on_failure():
     assert updated_job.progress == 100.0
 
 
-def test_runner_max_budget_limit():
+def test_runner_reports_failure_when_source_is_exhausted_before_target():
     job_id = str(uuid.uuid4())
     journal_id = str(uuid.uuid4())
     config_id = str(uuid.uuid4())
@@ -151,7 +152,7 @@ def test_runner_max_budget_limit():
         patch.object(
             HarvesterStage,
             "harvest_batch",
-            return_value=(failed_articles, {a.doi for a in failed_articles}, 2, False),
+            return_value=(failed_articles, {a.doi for a in failed_articles}, 2, None, True),
         ),
         patch.object(FetcherStage, "run", return_value=0),
         patch.object(ParserStage, "run", return_value=0),
@@ -161,10 +162,72 @@ def test_runner_max_budget_limit():
     ):
         result = run_pipeline_for_job(job_id)
 
-    assert result["status"] == "COMPLETED"
+    assert result["status"] == "FAILED"
     updated_job = job_repo.get(job_id)
     assert updated_job.status == JobStatus.FAILED
-    assert "Đã thử tối đa" in updated_job.error_message
+    assert "không còn bài khớp bộ lọc" in updated_job.error_message
+
+
+def test_runner_keeps_replacing_candidates_until_target_is_reached():
+    job_id = str(uuid.uuid4())
+    journal_id = str(uuid.uuid4())
+    config_id = str(uuid.uuid4())
+
+    journal_repo.create_with_id(journal_id, {"title": "Long Replenishment Journal"})
+    journal_config_repo.create_with_id(
+        config_id, {"journal_id": journal_id, "target_articles": 2}
+    )
+    job_repo.create_with_id(
+        job_id,
+        {
+            "journal_id": journal_id,
+            "configuration_id": config_id,
+            "status": JobStatus.PENDING,
+            "current_step": "QUEUED",
+            "progress": 0.0,
+        },
+    )
+
+    harvest_calls = 0
+    normalizer_calls = 0
+
+    def harvest_next(job, needed, seen_dois, start_page=1, start_cursor=None):
+        nonlocal harvest_calls
+        harvest_calls += 1
+        doi = f"10.1000/candidate_{harvest_calls}"
+        article = FirestoreDocument(
+            {
+                "id": str(uuid.uuid4()),
+                "job_id": job_id,
+                "journal_id": journal_id,
+                "doi": doi,
+                "title": f"Candidate {harvest_calls}",
+                "status": ArticleStatus.HARVESTED,
+            }
+        )
+        return [article], seen_dois | {doi}, start_page + 1, None, False
+
+    def normalize_until_sixth_candidate(job, articles=None):
+        nonlocal normalizer_calls
+        normalizer_calls += 1
+        if normalizer_calls <= 4:
+            return 0
+        return 1
+
+    with (
+        patch.object(HarvesterStage, "run", return_value=0),
+        patch.object(HarvesterStage, "harvest_batch", side_effect=harvest_next),
+        patch.object(FetcherStage, "run", return_value=1),
+        patch.object(ParserStage, "run", return_value=1),
+        patch.object(NormalizerStage, "run", side_effect=normalize_until_sixth_candidate),
+        patch("app.pipeline.runner.settings.PIPELINE_CHUNK_SIZE", 1),
+        patch("app.pipeline.runner.settings.AUTO_CLEANUP_RAW_FILES", False),
+    ):
+        result = run_pipeline_for_job(job_id)
+
+    assert harvest_calls == 6
+    assert result["status"] == "COMPLETED"
+    assert result["normalized"] == 2
 
 
 def test_runner_source_exhaustion():
@@ -208,7 +271,7 @@ def test_runner_source_exhaustion():
         patch.object(
             HarvesterStage,
             "harvest_batch",
-            return_value=(small_articles, {"10.1000/s_0", "10.1000/s_1"}, 2, True),
+            return_value=(small_articles, {"10.1000/s_0", "10.1000/s_1"}, 2, None, True),
         ),
         patch.object(FetcherStage, "run", return_value=2),
         patch.object(ParserStage, "run", return_value=2),
@@ -218,7 +281,7 @@ def test_runner_source_exhaustion():
     ):
         result = run_pipeline_for_job(job_id)
 
-    assert result["status"] == "COMPLETED"
+    assert result["status"] == "FAILED"
     assert result["normalized"] == 2
     updated_job = job_repo.get(job_id)
-    assert "Cạn nguồn bài" in updated_job.error_message
+    assert "OpenAlex không còn bài khớp bộ lọc" in updated_job.error_message

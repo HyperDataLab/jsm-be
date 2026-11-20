@@ -234,10 +234,12 @@ def sync_user_profile(profile: dict[str, Any], db: Any = None) -> FirestoreDocum
             update_payload["picture"] = picture
             updated = True
 
-        # Firestore is the source of truth for an existing account's system
-        # role. SSO profiles that omit admin claims resolve to USER; do not let
-        # that default silently demote an administrator assigned in Firestore.
-        if assigned_role == "ADMIN" and str(user.role).upper() != "ADMIN":
+        # Local desktop roles follow the latest SSO profile. Cloud Firestore
+        # keeps its existing behavior of only promoting explicit admin claims.
+        if settings.LOCAL_MODE and str(user.role).upper() != assigned_role:
+            update_payload["role"] = assigned_role
+            updated = True
+        elif assigned_role == "ADMIN" and str(user.role).upper() != "ADMIN":
             update_payload["role"] = assigned_role
             updated = True
 

@@ -8,6 +8,9 @@ from app.modules.journals.models import ArticleStatus
 
 
 class HarvesterStage:
+    # OpenAlex page-number pagination exposes at most the first 10,000 works.
+    MAX_PAGE_LIMIT = 100
+
     EXCLUDED_PATTERNS = [
         r"^editorial",
         r"^erratum",
@@ -78,19 +81,24 @@ class HarvesterStage:
         needed: int,
         seen_dois: set[str],
         start_page: int = 1,
-        max_page_limit: int = 50,
-    ) -> tuple[list[Any], set[str], int, bool]:
-        """Harvest up to `needed` unique research articles starting from `start_page`.
+        max_page_limit: int = MAX_PAGE_LIMIT,
+        start_cursor: str | None = None,
+    ) -> tuple[list[Any], set[str], int, str | None, bool]:
+        """Harvest enough complete pages for `needed` unique research articles.
 
-        Returns: (batch_articles, updated_seen_dois, next_page_cursor, is_exhausted)
+        Returns: (articles, updated_seen_dois, next_page, next_cursor, is_exhausted).
         """
         if needed <= 0:
-            return [], seen_dois, start_page, False
+            return [], seen_dois, start_page, start_cursor, False
 
         full_filter = cls._build_openalex_filter(job)
         url = f"{settings.OPENALEX_BASE_URL}/works"
         page = start_page
-        per_page = min(100, max(needed, 25))
+        cursor = start_cursor
+        use_cursor = bool(settings.OPENALEX_API_KEY)
+        # Fetch whole pages so the runner can consume the overflow in later chunks
+        # instead of silently skipping the remainder of a page.
+        per_page = 100
         batch_articles: list[Any] = []
         is_exhausted = False
 
@@ -107,18 +115,19 @@ class HarvesterStage:
         journal = job.journal
 
         with httpx.Client(timeout=settings.OPENALEX_TIMEOUT) as client:
-            while len(batch_articles) < needed and page <= max_page_limit:
-                params: dict[str, Any] = {**params_base, "page": page}
+            while len(batch_articles) < needed and (use_cursor or page <= max_page_limit):
+                params: dict[str, Any] = {**params_base}
+                if use_cursor:
+                    params["cursor"] = cursor or "*"
+                else:
+                    params["page"] = page
                 try:
                     resp = client.get(url, params=params, headers=headers)
-                    if resp.status_code != 200:
-                        is_exhausted = True
-                        break
+                    resp.raise_for_status()
                     data = resp.json()
                 except Exception as e:
                     print(f"[HarvesterStage] Error fetching OpenAlex page {page}: {e}")
-                    is_exhausted = True
-                    break
+                    raise
 
                 results = data.get("results", [])
                 if not results:
@@ -182,22 +191,28 @@ class HarvesterStage:
                     seen_dois.add(doi)
                     batch_articles.append(article)
 
-                    if len(batch_articles) >= needed:
-                        break
-
                 page += 1
+                if use_cursor:
+                    cursor = (data.get("meta") or {}).get("next_cursor")
+                    if not cursor:
+                        is_exhausted = True
+                        break
 
         if batch_articles:
             from app.db.repositories.job_article_repo import job_article_repo
 
             job_article_repo.create_batch(batch_articles)
-            # Re-fetch them so they have IDs
+            # Re-fetch by DOI to preserve the exact page order and avoid returning
+            # unrelated HARVESTED rows from a prior batch.
             fetched = job_article_repo.list_by_job(str(job.id), status=ArticleStatus.HARVESTED)
-            # Sort by created_at desc and take len(batch_articles)
-            fetched.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
-            batch_articles = fetched[: len(batch_articles)]
+            fetched_by_doi = {str(article.get("doi")): article for article in fetched}
+            batch_articles = [
+                fetched_by_doi[doi]
+                for doi in (str(article["doi"]) for article in batch_articles)
+                if doi in fetched_by_doi
+            ]
 
-        return batch_articles, seen_dois, page, is_exhausted
+        return batch_articles, seen_dois, page, cursor, is_exhausted
 
     @classmethod
     def run(cls, job: Any) -> int:
@@ -206,7 +221,7 @@ class HarvesterStage:
         target_count = job.configuration.get("target_articles", 300) if job.configuration else 300
         existing_dois = job_article_repo.get_seen_dois(str(job.id))
 
-        articles, _, _, _ = cls.harvest_batch(
+        articles, _, _, _, _ = cls.harvest_batch(
             job=job,
             needed=target_count,
             seen_dois=existing_dois,

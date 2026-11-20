@@ -156,12 +156,12 @@ def test_runner_cancellation():
         },
     )
 
-    def mock_harvest(j):
+    def mock_harvest_batch(job, needed, seen_dois, start_page=1, start_cursor=None):
         job_repo.update(job_id, {"status": JobStatus.CANCELLED})
-        return 5
+        return [], seen_dois, start_page, start_cursor, False
 
     with (
-        patch.object(HarvesterStage, "run", side_effect=mock_harvest),
+        patch.object(HarvesterStage, "harvest_batch", side_effect=mock_harvest_batch),
     ):
         result = run_pipeline_for_job(job_id)
 

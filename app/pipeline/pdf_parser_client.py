@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import io
 import logging
 from typing import Any
 
@@ -7,11 +9,16 @@ import httpx
 
 from app.core.config import settings
 
+try:
+    from pypdf import PdfReader
+except ImportError:
+    PdfReader = None
+
 logger = logging.getLogger("pdf_parser_client")
 
 
 class PdfParserClient:
-    """HTTP Client connecting to the PyMuPDF4LLM FastAPI Microservice."""
+    """Parse PDFs locally for desktop runs and via the parser service on the server."""
 
     def __init__(self, base_url: str | None = None, timeout: float | None = None):
         self.base_url = (base_url or settings.PDF_PARSER_URL).rstrip("/")
@@ -38,7 +45,7 @@ class PdfParserClient:
             return False
 
     def parse_pdf_sync(self, pdf_bytes: bytes, filename: str = "paper.pdf") -> dict[str, Any]:
-        """Synchronously send PDF bytes to pdf-parser service and receive parsed JSON.
+        """Parse PDF bytes into text and page metadata.
 
         Returns:
             dict containing:
@@ -47,6 +54,9 @@ class PdfParserClient:
                 - pages: list[dict]
                 - metadata: dict
         """
+        if settings.LOCAL_MODE:
+            return self._parse_pdf_locally(pdf_bytes, filename)
+
         url = f"{self.base_url}/parse"
         files = {
             "file": (filename, pdf_bytes, "application/pdf"),
@@ -56,13 +66,38 @@ class PdfParserClient:
             resp.raise_for_status()
             return resp.json()
 
+    @staticmethod
+    def _parse_pdf_locally(pdf_bytes: bytes, filename: str) -> dict[str, Any]:
+        """Extract selectable text with pypdf for the self-contained desktop app."""
+        if PdfReader is None:
+            raise RuntimeError("pypdf is required for local PDF parsing")
+
+        reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
+        pages = [
+            {"page": page_number, "text": page.extract_text() or ""}
+            for page_number, page in enumerate(reader.pages, start=1)
+        ]
+        markdown = "\n\n".join(page["text"] for page in pages).strip()
+        if len(markdown) < 100:
+            raise ValueError("pypdf could not extract enough selectable text from the PDF")
+
+        return {
+            "filename": filename,
+            "markdown": markdown,
+            "pages": pages,
+            "metadata": {"page_count": len(pages), "parser": "pypdf"},
+        }
+
     def parse_pdf_to_markdown_sync(self, pdf_bytes: bytes, filename: str = "paper.pdf") -> str:
         """Convenience helper to directly return parsed Markdown text."""
         data = self.parse_pdf_sync(pdf_bytes=pdf_bytes, filename=filename)
         return data.get("markdown", "")
 
     async def parse_pdf(self, pdf_bytes: bytes, filename: str = "paper.pdf") -> dict[str, Any]:
-        """Asynchronously send PDF bytes to pdf-parser service."""
+        """Asynchronously parse PDF bytes locally or with the parser service."""
+        if settings.LOCAL_MODE:
+            return await asyncio.to_thread(self._parse_pdf_locally, pdf_bytes, filename)
+
         url = f"{self.base_url}/parse"
         files = {
             "file": (filename, pdf_bytes, "application/pdf"),

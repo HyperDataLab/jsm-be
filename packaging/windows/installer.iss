@@ -1,5 +1,5 @@
 #define ProductName "HyperDataLab JSM"
-#define ProductVersion "1.0.0"
+#define ProductVersion "1.0.8"
 #define ProductExe "jsm_fe.exe"
 
 [Setup]

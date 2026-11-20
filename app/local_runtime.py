@@ -18,6 +18,21 @@ from app.main import app
 logger = logging.getLogger("jsm.local_runtime")
 
 
+def _configure_standard_streams() -> None:
+    """Keep Windows output from crashing on localized diagnostic messages."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (OSError, ValueError):
+            pass
+
+
+_configure_standard_streams()
+
+
 def _seed_first_run() -> None:
     data_root = settings.local_data_dir
     target_db = data_root / "db" / "jsm.sqlite3"

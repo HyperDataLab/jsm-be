@@ -47,52 +47,42 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                 "status": JobStatus.RUNNING,
                 "started_at": datetime.now(UTC).isoformat(),
                 "current_step": "HARVESTER",
-                "progress": 5.0,
+                "progress": 0.0,
             },
         )
         job = refresh_job()
 
-        # 1. HARVESTER: Harvest initial batch
-        ensure_openalex_available()
-        print("[PipelineRunner] Stage 1: Harvesting metadata...")
-        h_count = HarvesterStage.run(job)
-
-        job = refresh_job()
-        if job.status == JobStatus.CANCELLED:
-            print(f"[PipelineRunner] Job {job.id} was cancelled after Harvester stage.")
-            return {"job_id": job_id_str, "status": "CANCELLED"}
-
-        job_repo.update(job_id_str, {"progress": 10.0})
-        job = refresh_job()
-
-        print(f"[PipelineRunner] Harvested initial {h_count} articles.")
-
-        # Determine target articles
-        seen_dois = job_article_repo.get_seen_dois(job_id_str)
-        total_harvested = max(h_count, len(seen_dois))
-
+        # Resume from persisted article states. A retry must count articles already
+        # normalized rather than restarting the successful-paper count at zero.
         if job.configuration and job.configuration.get("target_articles"):
             target_count = job.configuration.get("target_articles")
         else:
-            target_count = total_harvested if total_harvested > 0 else 300
+            target_count = 300
+
+        existing_articles = job_article_repo.list_by_job(job_id_str)
+        clean_count = sum(
+            1
+            for article in existing_articles
+            if (article.get("status") if hasattr(article, "get") else article.status)
+            == ArticleStatus.NORMALIZED
+        )
+        seen_dois = job_article_repo.get_seen_dois(job_id_str)
+        total_harvested = len(seen_dois)
 
         chunk_size = getattr(settings, "PIPELINE_CHUNK_SIZE", 30)
         concurrency = getattr(settings, "PIPELINE_CONCURRENCY", 5)
 
-        # Calculate max budget: allow at least 2x target_count or additional attempts
-        max_budget = max(target_count * 2, total_harvested + target_count)
-
         total_fetched = 0
         total_parsed = 0
-        total_normalized = 0
-        clean_count = 0
-        openalex_page = 1 + (total_harvested // 100)
+        total_normalized = clean_count
+        openalex_page = 1
+        openalex_cursor: str | None = None
         is_exhausted = False
         batch_num = 0
 
         print(
             f"[PipelineRunner] Adaptive Replenishment: Target = {target_count} clean articles "
-            f"(chunk_size={chunk_size}, concurrency={concurrency}, max_budget={max_budget}, total_in_db={total_harvested})..."
+            f"(chunk_size={chunk_size}, concurrency={concurrency}, total_in_db={total_harvested})..."
         )
 
         # Initial unprocessed queue from DB
@@ -114,23 +104,53 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                 batch = list(harvest_queue[:needed])
                 harvest_queue = harvest_queue[needed:]
 
-            # If queue is empty / short, and budget allows, harvest substitute slice from OpenAlex
-            if len(batch) < needed and not is_exhausted and total_harvested < max_budget:
+            # Continue harvesting candidates until the success target is met or the
+            # source has no more pages. Failed works are replaced by fresh candidates.
+            if len(batch) < needed and not is_exhausted:
                 ensure_openalex_available()
                 harvest_needed = needed - len(batch)
-                new_articles, seen_dois, openalex_page, is_exhausted = HarvesterStage.harvest_batch(
+                previously_seen = len(seen_dois)
+                (
+                    new_articles,
+                    seen_dois,
+                    openalex_page,
+                    openalex_cursor,
+                    is_exhausted,
+                ) = HarvesterStage.harvest_batch(
                     job=job,
                     needed=harvest_needed,
                     seen_dois=seen_dois,
                     start_page=openalex_page,
+                    start_cursor=openalex_cursor,
                 )
                 batch.extend(new_articles)
-                total_harvested += len(new_articles)
+                total_harvested += max(0, len(seen_dois) - previously_seen)
+
+                # Keep candidates beyond this processing chunk for subsequent batches.
+                if len(batch) > needed:
+                    harvest_queue.extend(batch[needed:])
+                    batch = batch[:needed]
+
+            job = refresh_job()
+            if job.status == JobStatus.CANCELLED:
+                print(f"[PipelineRunner] Job {job.id} was cancelled while harvesting.")
+                return {"job_id": job_id_str, "status": "CANCELLED"}
 
             if not batch:
+                page_limit_reached = (
+                    not settings.OPENALEX_API_KEY
+                    and openalex_page > HarvesterStage.MAX_PAGE_LIMIT
+                )
+                stop_reason = (
+                    "OpenAlex page limit reached (10,000 works)"
+                    if page_limit_reached
+                    else "OpenAlex returned no more matching works"
+                    if is_exhausted
+                    else "OpenAlex returned no new candidate works"
+                )
                 print(
                     f"[PipelineRunner] No more articles available for job {job.id} "
-                    f"(exhausted={is_exhausted}, total_harvested={total_harvested}, clean={clean_count}/{target_count})."
+                    f"(reason={stop_reason}, total_harvested={total_harvested}, clean={clean_count}/{target_count})."
                 )
                 break
 
@@ -166,7 +186,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             )
             job = refresh_job()
 
-            p_count = ParserStage.run(job, articles=batch)
+            p_count = ParserStage.run(job, articles=batch, max_workers=concurrency)
             total_parsed += p_count
 
             job = refresh_job()
@@ -183,7 +203,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             )
             job = refresh_job()
 
-            n_count = NormalizerStage.run(job, articles=batch)
+            n_count = NormalizerStage.run(job, articles=batch, max_workers=concurrency)
             total_normalized += n_count
             clean_count += n_count
 
@@ -201,8 +221,8 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
                     f"Continuing to replenish from OpenAlex (Total clean: {clean_count}/{target_count})..."
                 )
 
-            # Incremental progress: 10% to 95%
-            chunk_progress = 10.0 + min(85.0, (float(clean_count) / float(target_count)) * 85.0)
+            # Progress reflects valid normalized papers against the requested target.
+            chunk_progress = min(99.0, (float(clean_count) / float(target_count)) * 100.0)
             job_repo.update(job_id_str, {"progress": round(chunk_progress, 1)})
             job = refresh_job()
 
@@ -230,24 +250,18 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
             print(
                 f"[PipelineRunner] Completed! {clean_count}/{target_count} NormalizedArticles ready."
             )
-        elif clean_count > 0:
-            reason = "Cạn nguồn bài khả dụng" if is_exhausted else "Chạm hạn mức thử tối đa"
-            final_update["current_step"] = "COMPLETED"
-            final_update["status"] = JobStatus.COMPLETED
-            final_update["progress"] = 100.0
-            final_update["error_message"] = (
-                f"{reason}: Thu thập và chuẩn hóa thành công {clean_count}/{target_count} bài."
-            )
-            print(f"[PipelineRunner] Completed with warning: {final_update['error_message']}")
         else:
-            reason = (
-                "Cạn nguồn bài khả dụng" if is_exhausted else f"Đã thử tối đa {total_harvested} bài"
-            )
+            if not settings.OPENALEX_API_KEY and openalex_page > HarvesterStage.MAX_PAGE_LIMIT:
+                reason = "Đã chạm giới hạn 10.000 kết quả OpenAlex; cần API key để tiếp tục phân trang."
+            elif is_exhausted:
+                reason = "OpenAlex không còn bài khớp bộ lọc."
+            else:
+                reason = "Không tìm thấy thêm bài ứng viên mới từ OpenAlex."
             final_update["current_step"] = "FAILED"
             final_update["status"] = JobStatus.FAILED
-            final_update["progress"] = 0.0
+            final_update["progress"] = round((clean_count / target_count) * 100, 1)
             final_update["error_message"] = (
-                f"{reason} nhưng không thu được bài hợp lệ nào (do tường lửa nhà xuất bản/bot challenge)."
+                f"{reason} Đã chuẩn hóa {clean_count}/{target_count} bài hợp lệ."
             )
             print(f"[PipelineRunner] Failed: {final_update['error_message']}")
 
@@ -255,7 +269,7 @@ def run_pipeline_for_job(job_id_str: str) -> dict:
 
         return {
             "job_id": job_id_str,
-            "status": "COMPLETED",
+            "status": str(final_update["status"]),
             "harvested": total_harvested,
             "fetched": total_fetched,
             "parsed": total_parsed,
