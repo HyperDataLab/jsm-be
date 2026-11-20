@@ -130,43 +130,9 @@ def fetch_online_sso_user_profile(token: str) -> dict[str, Any]:
 
 def resolve_role_from_sso(profile: dict[str, Any]) -> str:
     """
-    Determine system role ('ADMIN', 'LECTURER', 'STUDENT', or 'USER') from SSO user profile,
-    group permissions, or roles.
+    Determine system role ('USER') from SSO user profile.
+    All user roles are consolidated into a unified 'USER' role with full system access.
     """
-    # 1. HyperDataLab explicit role claim from hyperdatalab_profile scope
-    explicit_role = profile.get("role")
-    if explicit_role:
-        role_str = str(explicit_role).strip().upper()
-        if role_str in {"ADMIN", "LECTURER", "STUDENT"}:
-            return role_str
-
-    # 2. Check explicit group permissions / roles for Admin privilege
-    raw_roles = profile.get("roles") or profile.get("groups") or profile.get("permissions") or []
-    if isinstance(raw_roles, str):
-        raw_roles = [raw_roles]
-
-    normalized = [str(r).lower() for r in raw_roles]
-    admin_keywords = {
-        "admin",
-        "administrator",
-        "superadmin",
-        "system-admin",
-        "system_admin",
-        "root",
-    }
-
-    for item in normalized:
-        if any(keyword in item for keyword in admin_keywords):
-            return "ADMIN"
-
-    if profile.get("is_admin") is True or profile.get("isAdmin") is True:
-        return "ADMIN"
-
-    # Known admin accounts/domains
-    email = str(profile.get("email") or "").lower()
-    if email == "admin@jsm.edu.vn" or email.startswith("admin@") or email.startswith("admin."):
-        return "ADMIN"
-
     return "USER"
 
 
@@ -234,12 +200,8 @@ def sync_user_profile(profile: dict[str, Any], db: Any = None) -> FirestoreDocum
             update_payload["picture"] = picture
             updated = True
 
-        # Local desktop roles follow the latest SSO profile. Cloud Firestore
-        # keeps its existing behavior of only promoting explicit admin claims.
-        if settings.LOCAL_MODE and str(user.role).upper() != assigned_role:
-            update_payload["role"] = assigned_role
-            updated = True
-        elif assigned_role == "ADMIN" and str(user.role).upper() != "ADMIN":
+        # System roles are consolidated to USER for unified access
+        if str(user.role).upper() != assigned_role:
             update_payload["role"] = assigned_role
             updated = True
 
@@ -288,9 +250,9 @@ def require_user(current_user: FirestoreDocument = Depends(get_current_user)) ->
 
 
 def require_admin(current_user: FirestoreDocument = Depends(get_current_user)) -> FirestoreDocument:
-    """Ensure the user has ADMIN role."""
-    if str(current_user.role).upper() != "ADMIN":
+    """Ensure the user is active (all authenticated users have management privileges)."""
+    if not getattr(current_user, "is_active", True):
         raise ForbiddenException(
-            detail="Yêu cầu quyền Quản trị viên (ADMIN) để thực hiện thao tác này."
+            detail="Tài khoản đã bị vô hiệu hóa."
         )
     return current_user

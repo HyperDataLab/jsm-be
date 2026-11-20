@@ -53,11 +53,11 @@ def test_runner_chunked_execution():
         chunks_processed_fetcher.append(len(articles) if articles else 0)
         return len(articles) if articles else 0
 
-    def mock_parse(job, articles=None):
+    def mock_parse(job, articles=None, *args, **kwargs):
         chunks_processed_parser.append(len(articles) if articles else 0)
         return len(articles) if articles else 0
 
-    def mock_normalize(job, articles=None):
+    def mock_normalize(job, articles=None, *args, **kwargs):
         chunks_processed_normalizer.append(len(articles) if articles else 0)
         return len(articles) if articles else 0
 
