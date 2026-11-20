@@ -68,6 +68,7 @@ try {
     & $FlutterExe pub get
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Flutter release dependencies.' }
     & $FlutterExe build windows --release --no-pub `
+        --dart-define=IS_PRODUCTION=true `
         --dart-define=JSM_LOCAL_DESKTOP=true `
         --dart-define=SSO_ISSUER_URL=https://rpr-grobid-gateway.hpl-storage.workers.dev `
         --dart-define=SSO_CLIENT_ID=hd_jsm
