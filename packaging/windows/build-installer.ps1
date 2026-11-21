@@ -72,7 +72,8 @@ try {
         --dart-define=JSM_LOCAL_DESKTOP=true `
         --dart-define=SSO_ISSUER_URL=https://rpr-grobid-gateway.hpl-storage.workers.dev `
         --dart-define=SSO_CLIENT_ID=hd_CeFMf5SSDY9xiAhP5vxS9Td3 `
-        --dart-define=SSO_REDIRECT_URI=http://localhost:5173/auth/callback
+        --dart-define=SSO_REDIRECT_URI=http://localhost:5173/auth/callback `
+        --dart-define=GITHUB_UPDATE_REPO=ResearchPulse/jsm-fe
     if ($LASTEXITCODE -ne 0) { throw 'Flutter Windows release build failed.' }
 } finally {
     Pop-Location
