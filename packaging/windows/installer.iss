@@ -19,6 +19,8 @@ UninstallDisplayIcon={app}\{#ProductExe}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+CloseApplications=force
+RestartApplications=no
 
 [Files]
 Source: "..\..\..\jsm-fe\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
