@@ -5,8 +5,8 @@ from app.pipeline.stages.harvester import HarvesterStage
 
 
 def test_harvester_harvest_batch_basic():
-    job_id = uuid.uuid4()
-    journal_id = uuid.uuid4()
+    job_id = str(uuid.uuid4())
+    journal_id = str(uuid.uuid4())
     mock_job = MagicMock()
     mock_job.id = job_id
     mock_job.journal.id = journal_id
@@ -14,8 +14,6 @@ def test_harvester_harvest_batch_basic():
     mock_job.journal.issn_l = None
     mock_job.configuration.year_from = 2021
     mock_job.configuration.year_to = 2024
-
-    mock_db = MagicMock()
 
     mock_results_page1 = [
         {
@@ -32,25 +30,29 @@ def test_harvester_harvest_batch_basic():
     mock_resp.status_code = 200
     mock_resp.json.return_value = {"results": mock_results_page1}
 
-    with patch("httpx.Client.get", return_value=mock_resp):
-        batch, seen, next_page, is_exhausted = HarvesterStage.harvest_batch(
-            db=mock_db,
+    with (
+        patch("app.pipeline.stages.harvester.settings.OPENALEX_API_KEY", None),
+        patch("httpx.Client.get", return_value=mock_resp),
+    ):
+        batch, seen, next_page, next_cursor, is_exhausted = HarvesterStage.harvest_batch(
             job=mock_job,
             needed=3,
             seen_dois=set(),
             start_page=1,
         )
 
-        assert len(batch) == 3
-        assert len(seen) == 3
+        # The complete OpenAlex page is persisted and returned; the runner takes
+        # only the next processing chunk and keeps the overflow queued.
+        assert len(batch) == 5
+        assert len(seen) == 5
+        assert next_page == 2
+        assert next_cursor is None
         assert is_exhausted is False
-        assert mock_db.add.call_count == 3
-        assert mock_db.commit.called
 
 
 def test_harvester_harvest_batch_seen_dois():
-    job_id = uuid.uuid4()
-    journal_id = uuid.uuid4()
+    job_id = str(uuid.uuid4())
+    journal_id = str(uuid.uuid4())
     mock_job = MagicMock()
     mock_job.id = job_id
     mock_job.journal.id = journal_id
@@ -58,8 +60,6 @@ def test_harvester_harvest_batch_seen_dois():
     mock_job.journal.issn_l = None
     mock_job.configuration.year_from = 2021
     mock_job.configuration.year_to = 2024
-
-    mock_db = MagicMock()
 
     mock_results = [
         {
@@ -79,14 +79,54 @@ def test_harvester_harvest_batch_seen_dois():
     mock_resp.json.return_value = {"results": mock_results}
 
     with patch("httpx.Client.get", return_value=mock_resp):
-        batch, seen, next_page, is_exhausted = HarvesterStage.harvest_batch(
-            db=mock_db,
+        batch, seen, next_page, next_cursor, is_exhausted = HarvesterStage.harvest_batch(
             job=mock_job,
             needed=2,
             seen_dois={"10.1000/1"},
             start_page=1,
+            max_page_limit=1,
         )
 
         assert len(batch) == 1
         assert "10.1000/2" in seen
         assert "10.1000/1" in seen
+        assert next_cursor is None
+
+
+def test_harvester_uses_openalex_cursor_when_api_key_is_configured():
+    mock_job = MagicMock()
+    mock_job.id = str(uuid.uuid4())
+    mock_job.journal.id = str(uuid.uuid4())
+    mock_job.journal.openalex_id = "https://openalex.org/S12345"
+    mock_job.journal.issn_l = None
+    mock_job.configuration.year_from = 2021
+    mock_job.configuration.year_to = 2024
+
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {
+        "meta": {"next_cursor": "cursor-next"},
+        "results": [
+            {
+                "doi": "10.1000/cursor-1",
+                "title": "Cursor Research Article",
+                "type": "article",
+            }
+        ],
+    }
+
+    with (
+        patch("app.pipeline.stages.harvester.settings.OPENALEX_API_KEY", "test-key"),
+        patch("httpx.Client.get", return_value=mock_resp) as get,
+    ):
+        batch, _, next_page, next_cursor, is_exhausted = HarvesterStage.harvest_batch(
+            job=mock_job,
+            needed=1,
+            seen_dois=set(),
+            start_page=1,
+        )
+
+    assert len(batch) == 1
+    assert next_page == 2
+    assert next_cursor == "cursor-next"
+    assert is_exhausted is False
+    assert get.call_args.kwargs["params"]["cursor"] == "*"

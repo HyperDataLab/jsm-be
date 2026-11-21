@@ -4,9 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.database import get_db
 from app.core.dependencies import (
     fetch_online_sso_user_profile,
-    get_db,
     get_token_from_header,
     sync_user_profile,
 )
@@ -37,6 +37,9 @@ def create_desktop_session(
                 "email": user.email,
                 "full_name": user.full_name,
                 "role": user.role,
+                "student_id": getattr(user, "student_id", None),
+                "major": getattr(user, "major", None),
+                "picture": getattr(user, "picture", None),
             },
         }
     }

@@ -1,21 +1,16 @@
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
-
-from app.common.exceptions.http_exceptions import NotFoundException
+from app.common.exceptions.http_exceptions import ConflictException, NotFoundException
 from app.core.config import settings
 from app.core.offline import ensure_openalex_available
-from app.modules.journals.models import (
-    AnalysisJob,
-    ArticleStatus,
-    JobArticle,
-    JobStatus,
-    JournalConfiguration,
-)
+from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.job_article_repo import job_article_repo
+from app.db.repositories.job_repo import job_repo
+from app.db.repositories.journal_config_repo import journal_config_repo
+from app.db.repositories.journal_repo import journal_repo
+from app.modules.journals.models import ArticleStatus, JobStatus
 from app.pipeline.queue import enqueue_pipeline_job, get_pipeline_queue
 from app.pipeline.runner import run_pipeline_for_job
 
@@ -24,25 +19,24 @@ logger = logging.getLogger(__name__)
 
 class JobService:
     @staticmethod
-    def trigger_analysis(db: Session, config_id: uuid.UUID) -> AnalysisJob:
-        ensure_openalex_available()
-        config = db.get(JournalConfiguration, config_id)
+    def trigger_analysis(config_id: str | uuid.UUID) -> FirestoreDocument:
+        if settings.LOCAL_MODE:
+            ensure_openalex_available()
+        config = journal_config_repo.get_by_id(str(config_id))
         if not config:
             raise NotFoundException(f"Configuration with ID {config_id} not found")
 
-        job = AnalysisJob(
-            journal_id=config.journal_id,
-            configuration_id=config.id,
-            status=JobStatus.PENDING,
-            current_step="QUEUED",
-            progress=0.0,
-            started_at=datetime.now(UTC),
-        )
-        db.add(job)
-        db.commit()
-        db.refresh(job)
+        job_id = str(uuid.uuid4())
+        data = {
+            "journal_id": config.journal_id,
+            "configuration_id": config.id,
+            "status": JobStatus.PENDING,
+            "current_step": "QUEUED",
+            "progress": 0.0,
+            "started_at": datetime.now(UTC).isoformat(),
+        }
+        job = job_repo.create(job_id, data)
 
-        # Enqueue into RQ analysis_pipeline queue
         try:
             if settings.LOCAL_MODE:
                 enqueue_pipeline_job(str(job.id))
@@ -60,72 +54,58 @@ class JobService:
 
     @staticmethod
     def list_jobs(
-        db: Session, journal_id: uuid.UUID | None = None, status: str | None = None
-    ) -> list[AnalysisJob]:
-        stmt = select(AnalysisJob).options(joinedload(AnalysisJob.journal))
-        if journal_id:
-            stmt = stmt.where(AnalysisJob.journal_id == journal_id)
-        if status:
-            stmt = stmt.where(AnalysisJob.status == status)
-        stmt = stmt.order_by(AnalysisJob.created_at.desc())
-        jobs = list(db.scalars(stmt).all())
-        if not jobs:
-            return []
-
-        # Batch query article metrics for all returned jobs
-        job_ids = [j.id for j in jobs]
-        metrics_stmt = (
-            select(JobArticle.job_id, JobArticle.status, func.count(JobArticle.id))
-            .where(JobArticle.job_id.in_(job_ids))
-            .group_by(JobArticle.job_id, JobArticle.status)
+        journal_id: str | uuid.UUID | None = None, status: str | None = None
+    ) -> list[FirestoreDocument]:
+        jobs, _ = job_repo.list_jobs(
+            journal_id=str(journal_id) if journal_id else None, per_page=1000
         )
-        counts_by_job: dict[uuid.UUID, dict[str, int]] = {j.id: {} for j in jobs}
-        for row in db.execute(metrics_stmt).all():
-            j_id, st, cnt = row[0], row[1], row[2]
-            counts_by_job[j_id][st] = int(cnt)
+
+        if status:
+            jobs = [j for j in jobs if j.get("status") == status]
 
         for job in jobs:
-            c = counts_by_job.get(job.id, {})
-            tot = sum(c.values())
-            job.metrics = {
-                "total_articles": tot,
-                "harvested": c.get(ArticleStatus.HARVESTED, 0),
-                "fetched": c.get(ArticleStatus.FETCHED, 0),
-                "parsed": c.get(ArticleStatus.PARSED, 0),
-                "normalized": c.get(ArticleStatus.NORMALIZED, 0),
-                "failed": c.get(ArticleStatus.FAILED, 0),
-            }
+            j = journal_repo.get_by_id(str(job.journal_id))
+            job.journal = j.to_dict() if j else None
+            config = journal_config_repo.get_by_id(str(job.configuration_id))
+            target = int(config.get("target_articles") or 300) if config else 300
+            job.metrics = JobService.get_job_metrics(str(job.id), target_articles=target)
+
         return jobs
 
     @staticmethod
-    def get_job(db: Session, job_id: uuid.UUID) -> AnalysisJob:
-        stmt = (
-            select(AnalysisJob)
-            .options(joinedload(AnalysisJob.journal))
-            .where(AnalysisJob.id == job_id)
-        )
-        job = db.scalar(stmt)
+    def get_job(job_id: str | uuid.UUID) -> FirestoreDocument:
+        job = job_repo.get_by_id(str(job_id))
         if not job:
             raise NotFoundException(f"Analysis job with ID {job_id} not found")
-        job.metrics = JobService.get_job_metrics(db, job_id)
+
+        j = journal_repo.get_by_id(str(job.journal_id))
+        job.journal = j.to_dict() if j else None
+        config = journal_config_repo.get_by_id(str(job.configuration_id))
+        target = int(config.get("target_articles") or 300) if config else 300
+        job.metrics = JobService.get_job_metrics(str(job_id), target_articles=target)
         return job
 
     @staticmethod
-    def get_job_metrics(db: Session, job_id: uuid.UUID) -> dict:
-        job = db.get(AnalysisJob, job_id)
-        if not job:
-            raise NotFoundException(f"Analysis job with ID {job_id} not found")
-        stmt = (
-            select(JobArticle.status, func.count(JobArticle.id))
-            .where(JobArticle.job_id == job_id)
-            .group_by(JobArticle.status)
-        )
-        raw_counts = db.execute(stmt).all()
-        counts: dict[Any, int] = {row[0]: int(row[1]) for row in raw_counts}
+    def get_job_metrics(
+        job_id: str | uuid.UUID, target_articles: int | None = None
+    ) -> dict:
+        articles = job_article_repo.list_by_job(str(job_id))
+        if target_articles is None:
+            job = job_repo.get_by_id(str(job_id))
+            configuration = (
+                journal_config_repo.get_by_id(str(job.configuration_id)) if job else None
+            )
+            target_articles = (
+                int(configuration.get("target_articles") or 300) if configuration else 300
+            )
+        counts: dict[str, int] = {}
+        for a in articles:
+            st = str(a.get("status", ""))
+            counts[st] = counts.get(st, 0) + 1
 
-        total = sum(counts.values())
         return {
-            "total_articles": total,
+            "total_articles": len(articles),
+            "target_articles": target_articles,
             "harvested": counts.get(ArticleStatus.HARVESTED, 0),
             "fetched": counts.get(ArticleStatus.FETCHED, 0),
             "parsed": counts.get(ArticleStatus.PARSED, 0),
@@ -135,35 +115,58 @@ class JobService:
 
     @staticmethod
     def list_job_articles(
-        db: Session, job_id: uuid.UUID, page: int = 1, per_page: int = 50, status: str | None = None
-    ) -> list[JobArticle]:
-        stmt = select(JobArticle).where(JobArticle.job_id == job_id)
-        if status:
-            stmt = stmt.where(JobArticle.status == status)
-        stmt = (
-            stmt.order_by(JobArticle.created_at.asc()).offset((page - 1) * per_page).limit(per_page)
-        )
-        return list(db.scalars(stmt).all())
+        job_id: str | uuid.UUID, page: int = 1, per_page: int = 50, status: str | None = None
+    ) -> list[FirestoreDocument]:
+        articles = job_article_repo.list_by_job(str(job_id), status=status)
+        articles.sort(key=lambda x: str(x.get("created_at", "")))
+        start = (page - 1) * per_page
+        return articles[start : start + per_page]
 
     @staticmethod
-    def retry_failed_articles(db: Session, job_id: uuid.UUID) -> int:
-        ensure_openalex_available()
-        job = JobService.get_job(db, job_id)
-        stmt = select(JobArticle).where(
-            JobArticle.job_id == job_id, JobArticle.status == ArticleStatus.FAILED
-        )
-        failed_articles = list(db.scalars(stmt).all())
+    def retry_failed_articles(job_id: str | uuid.UUID) -> int:
+        job = job_repo.get_by_id(str(job_id))
+        if not job:
+            raise NotFoundException(f"Analysis job with ID {job_id} not found")
+
+        if job.status in (JobStatus.PENDING, JobStatus.RUNNING):
+            raise ConflictException("This analysis job is already queued or running")
+
+        if job.status == JobStatus.COMPLETED:
+            configuration = journal_config_repo.get_by_id(str(job.configuration_id))
+            target = int(configuration.get("target_articles") or 300) if configuration else 300
+            normalized = job_article_repo.count_by_job_and_status(
+                str(job_id), ArticleStatus.NORMALIZED
+            )
+            if normalized >= target:
+                raise ConflictException("This job has already reached its normalized-paper target")
+
+        if settings.LOCAL_MODE:
+            ensure_openalex_available()
+
+        failed_articles = job_article_repo.list_by_job(str(job_id), status=ArticleStatus.FAILED)
+
+        updates = []
         for article in failed_articles:
-            article.status = ArticleStatus.HARVESTED
-            article.retry_count += 1
-            article.error_message = None
+            rc = int(article.get("retry_count") or 0)
+            updates.append(
+                {
+                    "id": str(article.id),
+                    "status": ArticleStatus.HARVESTED,
+                    "retry_count": rc + 1,
+                    "error_message": None,
+                }
+            )
 
-        job.status = JobStatus.PENDING
-        job.current_step = "QUEUED"
-        job.error_message = None
-        db.commit()
+        # We can update these directly via loop or batch.
+        # (Assuming small number for now)
+        for upd in updates:
+            job_article_repo.update(str(upd["id"]), upd)
 
-        # Re-enqueue pipeline runner with 2h timeout
+        job_repo.update(
+            str(job_id),
+            {"status": JobStatus.PENDING, "current_step": "QUEUED", "error_message": None},
+        )
+
         try:
             if settings.LOCAL_MODE:
                 enqueue_pipeline_job(str(job.id))
@@ -178,20 +181,25 @@ class JobService:
         return len(failed_articles)
 
     @staticmethod
-    def cancel_job(db: Session, job_id: uuid.UUID) -> AnalysisJob:
-        job = JobService.get_job(db, job_id)
+    def cancel_job(job_id: str | uuid.UUID) -> FirestoreDocument:
+        job = job_repo.get_by_id(str(job_id))
+        if not job:
+            raise NotFoundException(f"Analysis job with ID {job_id} not found")
+
         if job.status not in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
-            job.status = JobStatus.CANCELLED
-            job.completed_at = datetime.now(UTC)
-            db.commit()
-            db.refresh(job)
-        job.metrics = JobService.get_job_metrics(db, job_id)
+            updated_job = job_repo.update(
+                str(job_id),
+                {"status": JobStatus.CANCELLED, "completed_at": datetime.now(UTC).isoformat()},
+            )
+            if updated_job:
+                job = updated_job
+
+        job.metrics = JobService.get_job_metrics(str(job_id))
         return job
 
     @staticmethod
-    def delete_job(db: Session, job_id: uuid.UUID) -> None:
-        job = db.get(AnalysisJob, job_id)
+    def delete_job(job_id: str | uuid.UUID) -> None:
+        job = job_repo.get_by_id(str(job_id))
         if not job:
             raise NotFoundException(f"Analysis job with ID {job_id} not found")
-        db.delete(job)
-        db.commit()
+        job_repo.delete(str(job_id))

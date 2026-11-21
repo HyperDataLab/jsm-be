@@ -1,12 +1,12 @@
 import uuid
-
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from typing import Any
 
 from app.common.exceptions.http_exceptions import BadRequestException, NotFoundException
 from app.core.config import settings
 from app.core.offline import ensure_openalex_available
-from app.modules.journals.models import Journal, JournalConfiguration
+from app.db.repositories.base import FirestoreDocument
+from app.db.repositories.journal_config_repo import journal_config_repo
+from app.db.repositories.journal_repo import journal_repo
 from app.modules.journals.schemas import (
     JournalConfigurationCreate,
     JournalConfigurationUpdate,
@@ -16,23 +16,24 @@ from app.modules.journals.schemas import (
 
 class JournalService:
     @staticmethod
-    def get_or_import_journal(db: Session, req: JournalImportRequest) -> Journal:
-        stmt = select(Journal).where(Journal.openalex_id == req.openalex_id)
-        journal = db.scalar(stmt)
+    def get_or_import_journal(req: JournalImportRequest) -> FirestoreDocument:
+        journal = journal_repo.get_by_openalex_id(req.openalex_id)
         if journal:
             updated = False
+            payload: dict[str, Any] = {}
             if req.works_count and (not journal.works_count or journal.works_count == 0):
-                journal.works_count = req.works_count
+                payload["works_count"] = req.works_count
                 updated = True
             if req.cited_by_count and (not journal.cited_by_count or journal.cited_by_count == 0):
-                journal.cited_by_count = req.cited_by_count
+                payload["cited_by_count"] = req.cited_by_count
                 updated = True
             if req.field and not journal.field:
-                journal.field = req.field
+                payload["field"] = req.field
                 updated = True
             if updated:
-                db.commit()
-                db.refresh(journal)
+                updated_j = journal_repo.update(str(journal.id), payload)
+                if updated_j:
+                    journal = updated_j
             return journal
 
         works_count = req.works_count
@@ -54,101 +55,91 @@ class JournalService:
             except Exception:
                 pass
 
-        journal = Journal(
-            openalex_id=req.openalex_id,
-            title=req.title,
-            issn_l=req.issn_l,
-            issns=req.issns,
-            publisher=req.publisher,
-            homepage_url=req.homepage_url,
-            works_count=works_count,
-            cited_by_count=cited_by_count,
-            field=req.field,
-        )
-        db.add(journal)
-        db.commit()
-        db.refresh(journal)
-        return journal
+        journal_id = str(uuid.uuid4())
+        data = {
+            "openalex_id": req.openalex_id,
+            "title": req.title,
+            "issn_l": req.issn_l,
+            "issns": req.issns,
+            "publisher": req.publisher,
+            "homepage_url": req.homepage_url,
+            "works_count": works_count,
+            "cited_by_count": cited_by_count,
+            "field": req.field,
+        }
+        return journal_repo.create(journal_id, data)
 
     @staticmethod
-    def list_journals(db: Session, page: int = 1, per_page: int = 20) -> tuple[list[Journal], int]:
-        total_val = db.scalar(select(func.count(Journal.id)))
-        total: int = int(total_val) if total_val is not None else 0
-        stmt = select(Journal).order_by(Journal.title).offset((page - 1) * per_page).limit(per_page)
-        journals = list(db.scalars(stmt).all())
-        return journals, total
+    def list_journals(page: int = 1, per_page: int = 20) -> tuple[list[FirestoreDocument], int]:
+        return journal_repo.list_journals(page=page, per_page=per_page)
 
     @staticmethod
-    def get_journal(db: Session, journal_id: uuid.UUID) -> Journal:
-        journal = db.get(Journal, journal_id)
+    def get_journal(journal_id: str | uuid.UUID) -> FirestoreDocument:
+        journal = journal_repo.get_by_id(str(journal_id))
         if not journal:
             raise NotFoundException(f"Journal with ID {journal_id} not found")
         return journal
 
     @staticmethod
-    def create_configuration(db: Session, req: JournalConfigurationCreate) -> JournalConfiguration:
-        journal_id = req.journal_id
+    def create_configuration(req: JournalConfigurationCreate) -> FirestoreDocument:
+        journal_id = str(req.journal_id) if req.journal_id else None
         if not journal_id:
             if req.openalex_journal:
-                journal = JournalService.get_or_import_journal(db, req.openalex_journal)
-                journal_id = journal.id
+                journal = JournalService.get_or_import_journal(req.openalex_journal)
+                journal_id = str(journal.id)
             else:
                 raise BadRequestException(
                     "Either journal_id or openalex_journal details must be provided"
                 )
 
-        # Check if journal exists
-        JournalService.get_journal(db, journal_id)
+        JournalService.get_journal(journal_id)
 
-        config = JournalConfiguration(
-            journal_id=journal_id,
-            domain=req.domain,
-            year_from=req.year_from,
-            year_to=req.year_to,
-            target_articles=req.target_articles,
-            reference_corpus_name=req.reference_corpus_name,
-            is_active=req.is_active,
-        )
-        db.add(config)
-        db.commit()
-        db.refresh(config)
-        return config
+        config_id = str(uuid.uuid4())
+        data = {
+            "journal_id": journal_id,
+            "domain": req.domain,
+            "year_from": req.year_from,
+            "year_to": req.year_to,
+            "target_articles": req.target_articles,
+            "reference_corpus_name": req.reference_corpus_name,
+            "is_active": req.is_active,
+        }
+        return journal_config_repo.create(config_id, data)
 
     @staticmethod
-    def list_configurations(db: Session) -> list[JournalConfiguration]:
-        stmt = (
-            select(JournalConfiguration)
-            .options(joinedload(JournalConfiguration.journal))
-            .order_by(JournalConfiguration.created_at.desc())
-        )
-        return list(db.scalars(stmt).all())
+    def list_configurations() -> list[FirestoreDocument]:
+        docs = [
+            FirestoreDocument(d.to_dict(), doc_id=d.id)
+            for d in journal_config_repo.collection.stream()
+        ]
+        docs.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
+        # Populate journal
+        for doc in docs:
+            j = journal_repo.get_by_id(str(doc.journal_id))
+            doc.journal = j.to_dict() if j else None
+        return docs
 
     @staticmethod
-    def get_configuration(db: Session, config_id: uuid.UUID) -> JournalConfiguration:
-        stmt = (
-            select(JournalConfiguration)
-            .options(joinedload(JournalConfiguration.journal))
-            .where(JournalConfiguration.id == config_id)
-        )
-        config = db.scalar(stmt)
+    def get_configuration(config_id: str | uuid.UUID) -> FirestoreDocument:
+        config = journal_config_repo.get_by_id(str(config_id))
         if not config:
             raise NotFoundException(f"Configuration with ID {config_id} not found")
+        j = journal_repo.get_by_id(str(config.journal_id))
+        config.journal = j.to_dict() if j else None
         return config
 
     @staticmethod
     def update_configuration(
-        db: Session, config_id: uuid.UUID, req: JournalConfigurationUpdate
-    ) -> JournalConfiguration:
-        config = JournalService.get_configuration(db, config_id)
+        config_id: str | uuid.UUID, req: JournalConfigurationUpdate
+    ) -> FirestoreDocument:
+        config = JournalService.get_configuration(config_id)
         update_data = req.model_dump(exclude_unset=True)
-        for key, value in update_data.items():
-            setattr(config, key, value)
-        db.commit()
-        db.refresh(config)
-        return config
+        updated = journal_config_repo.update(str(config.id), update_data)
+        if not updated:
+            raise NotFoundException(f"Configuration with ID {config_id} not found")
+        return updated
 
     @staticmethod
-    def delete_configuration(db: Session, config_id: uuid.UUID) -> None:
-        config = JournalService.get_configuration(db, config_id)
-        db.delete(config)
-        db.commit()
+    def delete_configuration(config_id: str | uuid.UUID) -> None:
+        JournalService.get_configuration(config_id)  # Verify exists
+        journal_config_repo.delete(str(config_id))

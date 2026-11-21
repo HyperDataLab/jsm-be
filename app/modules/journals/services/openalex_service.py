@@ -1,10 +1,11 @@
 import httpx
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.offline import ensure_openalex_available
-from app.modules.journals.models import AnalysisJob, JobStatus, Journal, JournalConfiguration
+from app.db.repositories.job_repo import job_repo
+from app.db.repositories.journal_config_repo import journal_config_repo
+from app.db.repositories.journal_repo import journal_repo
+from app.modules.journals.models import JobStatus
 from app.modules.journals.schemas import (
     AnalysisStatus,
     OpenAlexJournalItem,
@@ -15,7 +16,6 @@ from app.modules.journals.schemas import (
 class OpenAlexService:
     @staticmethod
     async def search_journals(
-        db: Session,
         query: str | None = None,
         page: int = 1,
         per_page: int = 20,
@@ -45,52 +45,23 @@ class OpenAlexService:
         meta = data.get("meta", {})
         total_count = meta.get("count", 0)
 
-        # Collect openalex_ids and issns
-        openalex_ids = [r.get("id") for r in results if r.get("id")]
-        issn_ls = [r.get("issn_l") for r in results if r.get("issn_l")]
+        # Query local database (In-memory filtering for Firestore)
+        all_local, _ = journal_repo.list_journals(per_page=1000)
+        local_by_openalex = {j.openalex_id: j for j in all_local if j.openalex_id}
+        local_by_issn = {j.issn_l: j for j in all_local if j.issn_l}
 
-        # Query local database
-        local_journals = []
-        if openalex_ids or issn_ls:
-            conditions = []
-            if openalex_ids:
-                conditions.append(Journal.openalex_id.in_(openalex_ids))
-            if issn_ls:
-                conditions.append(Journal.issn_l.in_(issn_ls))
-
-            from sqlalchemy import or_
-
-            stmt = select(Journal).where(or_(*conditions))
-            local_journals = list(db.scalars(stmt).all())
-
-        local_by_openalex = {j.openalex_id: j for j in local_journals}
-        local_by_issn = {j.issn_l: j for j in local_journals if j.issn_l}
-
-        journal_ids = [j.id for j in local_journals]
         configs_by_journal = {}
+        all_configs = [d for d in journal_config_repo.collection.stream()]
+        for c in all_configs:
+            c_dict = c.to_dict()
+            configs_by_journal[c_dict.get("journal_id")] = c_dict
+
         latest_job_by_journal = {}
-
-        if journal_ids:
-            configs = list(
-                db.scalars(
-                    select(JournalConfiguration).where(
-                        JournalConfiguration.journal_id.in_(journal_ids)
-                    )
-                ).all()
-            )
-            for c in configs:
-                configs_by_journal[c.journal_id] = c
-
-            jobs = list(
-                db.scalars(
-                    select(AnalysisJob)
-                    .where(AnalysisJob.journal_id.in_(journal_ids))
-                    .order_by(AnalysisJob.created_at.desc())
-                ).all()
-            )
-            for jb in jobs:
-                if jb.journal_id not in latest_job_by_journal:
-                    latest_job_by_journal[jb.journal_id] = jb
+        all_jobs, _ = job_repo.list_jobs(per_page=2000)
+        for jb in all_jobs:
+            jid = jb.journal_id
+            if jid not in latest_job_by_journal:
+                latest_job_by_journal[jid] = jb.to_dict()
 
         items: list[OpenAlexJournalItem] = []
         for r in results:
@@ -110,54 +81,35 @@ class OpenAlexService:
 
             if local_j:
                 is_imported = True
-                local_id = local_j.id
-                config = configs_by_journal.get(local_j.id)
+                local_id = str(local_j.id)
+
+                config = configs_by_journal.get(local_id)
                 if config:
                     has_config = True
-                    config_id = config.id
+                    config_id = str(config.get("id"))
 
-                latest_job = latest_job_by_journal.get(local_j.id)
+                latest_job = latest_job_by_journal.get(local_id)
                 if latest_job:
-                    job_id = latest_job.id
-                    job_status_str = (
-                        latest_job.status.value
-                        if hasattr(latest_job.status, "value")
-                        else str(latest_job.status)
-                    )
-                    if latest_job.status in (JobStatus.PENDING, JobStatus.RUNNING):
-                        analysis_status = AnalysisStatus.ANALYZING
-                    elif latest_job.status == JobStatus.COMPLETED:
-                        analysis_status = AnalysisStatus.ANALYZED
-                    elif latest_job.status == JobStatus.FAILED:
-                        analysis_status = AnalysisStatus.FAILED
+                    job_id = str(latest_job.get("id"))
+                    job_status_str = latest_job.get("status")
 
-            primary_field = None
-            if local_j and getattr(local_j, "field", None):
-                primary_field = local_j.field
-            else:
-                topics = r.get("topics") or []
-                if topics and isinstance(topics, list) and len(topics) > 0:
-                    t0 = topics[0]
-                    primary_field = (
-                        t0.get("field", {}).get("display_name")
-                        or t0.get("display_name")
-                        or t0.get("subfield", {}).get("display_name")
-                    )
-                elif r.get("x_concepts"):
-                    concepts = r.get("x_concepts") or []
-                    if concepts:
-                        primary_field = concepts[0].get("display_name")
+                    if job_status_str == JobStatus.COMPLETED:
+                        analysis_status = AnalysisStatus.ANALYZED
+                    elif job_status_str in (JobStatus.PENDING, JobStatus.RUNNING):
+                        analysis_status = AnalysisStatus.ANALYZING
+                    elif job_status_str == JobStatus.FAILED:
+                        analysis_status = AnalysisStatus.FAILED
 
             item = OpenAlexJournalItem(
                 openalex_id=o_id,
-                title=r.get("display_name") or "Untitled",
+                title=r.get("display_name") or "",
                 issn_l=issn_l,
                 issns=issns,
                 publisher=r.get("host_organization_name"),
                 homepage_url=r.get("homepage_url"),
                 works_count=r.get("works_count") or 0,
                 cited_by_count=r.get("cited_by_count") or 0,
-                field=primary_field,
+                field=OpenAlexService._extract_field(r),
                 analysis_status=analysis_status,
                 is_imported=is_imported,
                 journal_id=local_id,
@@ -174,3 +126,11 @@ class OpenAlexService:
             page=page,
             per_page=per_page,
         )
+
+    @staticmethod
+    def _extract_field(source_data: dict) -> str | None:
+        x_concepts = source_data.get("x_concepts", [])
+        if not x_concepts:
+            return None
+        x_concepts.sort(key=lambda c: c.get("score", 0), reverse=True)
+        return x_concepts[0].get("display_name")

@@ -1,0 +1,138 @@
+name: CI/CD Build & Deploy Backend (Docker & GHCR)
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  # 1. Build and Push Docker Image lên GitHub Container Registry (GHCR)
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set lower case repo name
+        run: echo "REPO_LOWER=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # --- BACKEND IMAGE ---
+      - name: Extract metadata for Backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.REPO_LOWER }}/backend
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=
+
+      - name: Build and push Backend image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # --- PDF PARSER IMAGE ---
+      - name: Extract metadata for PDF Parser
+        id: meta-pdf
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.REPO_LOWER }}/pdf-parser
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=
+
+      - name: Build and push PDF Parser image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./services/pdf-parser
+          file: ./services/pdf-parser/Dockerfile
+          push: true
+          tags: ${{ steps.meta-pdf.outputs.tags }}
+          labels: ${{ steps.meta-pdf.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # 2. Deploy lên Server qua SSH bằng Docker Compose
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Set lower case repo name
+        run: echo "REPO_LOWER=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+
+      - name: Deploy to Server via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          IMAGE_BACKEND: ${{ env.REGISTRY }}/${{ env.REPO_LOWER }}/backend:latest
+          IMAGE_PDF_PARSER: ${{ env.REGISTRY }}/${{ env.REPO_LOWER }}/pdf-parser:latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          envs: IMAGE_BACKEND,IMAGE_PDF_PARSER,GITHUB_TOKEN,GITHUB_ACTOR,GITHUB_REPOSITORY
+          script: |
+            TARGET_DIR="${{ secrets.SERVER_PROJECT_PATH }}"
+            if [ -z "$TARGET_DIR" ]; then
+              TARGET_DIR="/root/jsm"
+            fi
+
+            echo "Navigating to $TARGET_DIR..."
+            mkdir -p "$TARGET_DIR"
+            cd "$TARGET_DIR" || exit 1
+
+            echo "Syncing repository from GitHub..."
+            if [ ! -d ".git" ]; then
+              echo "Git repository not found in $TARGET_DIR. Initializing..."
+              git init
+              git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" || git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            else
+              git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            fi
+
+            git fetch origin main
+            git checkout -B main origin/main
+
+            echo "Logging in to GHCR on server..."
+            echo "${GITHUB_TOKEN}" | docker login ${{ env.REGISTRY }} -u "${GITHUB_ACTOR}" --password-stdin
+
+            export IMAGE_BACKEND=$IMAGE_BACKEND
+            export IMAGE_PDF_PARSER=$IMAGE_PDF_PARSER
+
+            echo "Pulling latest Docker images from GHCR..."
+            docker compose -f docker-compose.prod.yml pull
+
+            echo "Restarting containers with Docker Compose..."
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans
+
+            echo "Cleaning up dangling images..."
+            docker image prune -f
+
+            echo "Deployment completed successfully!"

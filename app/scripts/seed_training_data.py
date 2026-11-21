@@ -1,5 +1,5 @@
 """
-Automated Training Dataset Seeder for Member 3 (NLP / Style Miner)
+Automated Training Dataset Seeder for Member 3 (NLP / Style Miner) - Firestore Edition
 
 Seeds ~900 pure Open Access research articles across 5 gold OA journals:
 1. PLOS ONE (Multidisciplinary Science & Engineering)
@@ -7,14 +7,6 @@ Seeds ~900 pure Open Access research articles across 5 gold OA journals:
 3. BMC Bioinformatics (Bioinformatics & Computational Biology)
 4. Frontiers in Artificial Intelligence (AI & Data Science)
 5. Scientific Reports (Multidisciplinary & Natural Sciences)
-
-Execution flow:
-- Queries/verifies OpenAlex metadata for each journal
-- Synchronizes local Journal & JournalConfiguration (target_articles=180, 2022-2024)
-- Creates AnalysisJob and executes 4-stage pipeline:
-  Harvester -> Fetcher -> Parser -> Normalizer
-- Retains all raw XML/PDF files permanently in MinIO (AUTO_CLEANUP_RAW_FILES=False)
-- Verifies normalized article count in PostgreSQL and raw files in MinIO
 """
 
 import argparse
@@ -23,21 +15,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import get_session_factory
-from app.modules.journals.models import (
-    AnalysisJob,
-    ArticleStatus,
-    JobArticle,
-    JobStatus,
-    Journal,
-    JournalConfiguration,
-)
+from app.db.repositories.job_article_repo import job_article_repo
+from app.db.repositories.job_repo import job_repo
+from app.db.repositories.journal_config_repo import journal_config_repo
+from app.db.repositories.journal_repo import journal_repo
+from app.modules.journals.models import ArticleStatus, JobStatus
 from app.pipeline.runner import run_pipeline_for_job
-from app.pipeline.storage import storage_service
 
 OA_JOURNALS_CATALOG = [
     {
@@ -59,13 +44,13 @@ OA_JOURNALS_CATALOG = [
         "issns": ["2376-5992"],
         "publisher": "PeerJ",
         "homepage_url": "https://peerj.com/computer-science/",
-        "domain": "Computer Science & Artificial Intelligence",
+        "domain": "Computer Science & AI",
         "target_articles": 180,
     },
     {
         "key": "bmc_bioinformatics",
         "title": "BMC Bioinformatics",
-        "openalex_id": "https://openalex.org/S19032547",
+        "openalex_id": "https://openalex.org/S5083654",
         "issn_l": "1471-2105",
         "issns": ["1471-2105"],
         "publisher": "BioMed Central",
@@ -76,7 +61,7 @@ OA_JOURNALS_CATALOG = [
     {
         "key": "frontiers_ai",
         "title": "Frontiers in Artificial Intelligence",
-        "openalex_id": "https://openalex.org/S4210197006",
+        "openalex_id": "https://openalex.org/S4210198083",
         "issn_l": "2624-8212",
         "issns": ["2624-8212"],
         "publisher": "Frontiers Media",
@@ -99,21 +84,18 @@ OA_JOURNALS_CATALOG = [
 
 
 def ensure_journal_and_config(
-    db: Session,
     meta: dict,
     target_articles: int,
     year_from: int,
     year_to: int,
-) -> tuple[Journal, JournalConfiguration]:
-    """Ensures journal and journal_configuration exist in DB, updating targets if needed."""
-    stmt = select(Journal).where(
-        (Journal.openalex_id == meta["openalex_id"]) | (Journal.issn_l == meta["issn_l"])
+):
+    """Ensures journal and journal_configuration exist in Firestore, updating targets if needed."""
+    journal = journal_repo.get_by_openalex_id(meta["openalex_id"]) or (
+        journal_repo.get_by_issn(meta["issn_l"]) if meta.get("issn_l") else None
     )
-    journal = db.scalar(stmt)
 
     if not journal:
         print(f"  [+] Creating new Journal record for: {meta['title']}")
-        # Query OpenAlex to fill in live works_count & cited_by_count
         works_count = 0
         cited_by_count = 0
         try:
@@ -129,52 +111,53 @@ def ensure_journal_and_config(
         except Exception as e:
             print(f"  [!] OpenAlex source fetch warning: {e}")
 
-        journal = Journal(
-            openalex_id=meta["openalex_id"],
-            title=meta["title"],
-            issn_l=meta["issn_l"],
-            issns=meta["issns"],
-            publisher=meta["publisher"],
-            homepage_url=meta["homepage_url"],
-            works_count=works_count,
-            cited_by_count=cited_by_count,
+        journal = journal_repo.create(
+            {
+                "openalex_id": meta["openalex_id"],
+                "title": meta["title"],
+                "issn_l": meta["issn_l"],
+                "issns": meta["issns"],
+                "publisher": meta["publisher"],
+                "homepage_url": meta["homepage_url"],
+                "works_count": works_count,
+                "cited_by_count": cited_by_count,
+            }
         )
-        db.add(journal)
-        db.commit()
-        db.refresh(journal)
     else:
         print(f"  [*] Found existing Journal: {journal.title} (ID: {journal.id})")
 
-    # Ensure Configuration exists
-    stmt_cfg = select(JournalConfiguration).where(JournalConfiguration.journal_id == journal.id)
-    config = db.scalar(stmt_cfg)
+    config = journal_config_repo.get_active_configuration(str(journal.id))
 
     if not config:
         print(
             f"  [+] Creating Configuration: target={target_articles}, years={year_from}-{year_to}"
         )
-        config = JournalConfiguration(
-            journal_id=journal.id,
-            domain=meta["domain"],
-            year_from=year_from,
-            year_to=year_to,
-            target_articles=target_articles,
-            is_active=True,
+        config = journal_config_repo.create(
+            {
+                "journal_id": str(journal.id),
+                "domain": meta["domain"],
+                "year_from": year_from,
+                "year_to": year_to,
+                "target_articles": target_articles,
+                "is_active": True,
+            }
         )
-        db.add(config)
-        db.commit()
-        db.refresh(config)
     else:
         print(
             f"  [*] Updating Configuration: target={target_articles}, years={year_from}-{year_to}"
         )
-        config.target_articles = target_articles
-        config.year_from = year_from
-        config.year_to = year_to
-        config.domain = meta["domain"]
-        config.is_active = True
-        db.commit()
-        db.refresh(config)
+        updated_config = journal_config_repo.update(
+            str(config.id),
+            {
+                "target_articles": target_articles,
+                "year_from": year_from,
+                "year_to": year_to,
+                "domain": meta["domain"],
+                "is_active": True,
+            },
+        )
+        if updated_config:
+            config = updated_config
 
     return journal, config
 
@@ -188,16 +171,14 @@ def run_seeding(
     skip_if_completed: bool = False,
 ):
     print("=" * 80)
-    print("  JSM RESEARCH DATASET SEEDER — 900 PURE OPEN ACCESS ARTICLES")
+    print("  JSM RESEARCH DATASET SEEDER — 900 PURE OPEN ACCESS ARTICLES (Firestore)")
     print(f"  Timestamp: {datetime.now(UTC).isoformat()}")
     print(f"  Target per journal: {target_per_journal} articles")
     print(f"  Year range: {year_from} - {year_to}")
     print(f"  Dry run mode: {dry_run}")
-    print(f"  MinIO auto-cleanup disabled: {not settings.AUTO_CLEANUP_RAW_FILES}")
-    print(f"  GROBID URL: {settings.GROBID_URL}")
+    print(f"  Storage auto-cleanup disabled: {not settings.AUTO_CLEANUP_RAW_FILES}")
     print("=" * 80)
 
-    # Filter catalog if requested
     catalog = OA_JOURNALS_CATALOG
     if journal_filter and journal_filter.lower() != "all":
         flt = journal_filter.lower()
@@ -214,7 +195,6 @@ def run_seeding(
             )
             return
 
-    db_factory = get_session_factory()
     summary_results: list[dict[str, Any]] = []
     overall_start = time.time()
 
@@ -222,92 +202,58 @@ def run_seeding(
         print(
             f"\n[{idx}/{len(catalog)}] >>> Processing Journal: {meta['title']} ({meta['domain']})"
         )
-        with db_factory() as db:
-            journal, config = ensure_journal_and_config(
-                db=db,
-                meta=meta,
-                target_articles=target_per_journal,
-                year_from=year_from,
-                year_to=year_to,
+        journal, config = ensure_journal_and_config(
+            meta=meta,
+            target_articles=target_per_journal,
+            year_from=year_from,
+            year_to=year_to,
+        )
+
+        normalized_count = job_article_repo.count_by_journal_and_status(
+            str(journal.id), ArticleStatus.NORMALIZED
+        )
+        print(f"  [*] Current Normalized Articles in Firestore: {normalized_count}")
+
+        if skip_if_completed and normalized_count >= target_per_journal:
+            print(
+                f"  [✓] Journal already has {normalized_count} >= {target_per_journal} articles. Skipping."
             )
-
-            # Check existing completed articles for this journal
-            normalized_count = (
-                db.scalar(
-                    select(func.count(JobArticle.id)).where(
-                        JobArticle.journal_id == journal.id,
-                        JobArticle.status == ArticleStatus.NORMALIZED,
-                    )
-                )
-                or 0
+            summary_results.append(
+                {
+                    "title": journal.title,
+                    "job_id": "SKIPPED",
+                    "status": "COMPLETED (CACHED)",
+                    "normalized": normalized_count,
+                    "elapsed_sec": 0,
+                }
             )
+            continue
 
-            print(f"  [*] Current Normalized Articles in DB: {normalized_count}")
-
-            if skip_if_completed and normalized_count >= target_per_journal:
-                print(
-                    f"  [✓] Journal already has {normalized_count} >= {target_per_journal} articles. Skipping."
-                )
-                summary_results.append(
-                    {
-                        "title": journal.title,
-                        "job_id": "SKIPPED",
-                        "status": "COMPLETED (CACHED)",
-                        "harvested": "-",
-                        "fetched": "-",
-                        "parsed": "-",
-                        "normalized": normalized_count,
-                        "elapsed_sec": 0,
-                    }
-                )
-                continue
-
-            if dry_run:
-                # Query OpenAlex works count to check availability
-                clean_src = str(meta.get("openalex_id", "")).split("/")[-1]
-                url = f"https://api.openalex.org/works?filter=primary_location.source.id:{clean_src},publication_year:{year_from}-{year_to},type:article&per-page=1"
-                try:
-                    with httpx.Client(timeout=10.0) as client:
-                        resp = client.get(url)
-                        available_works = resp.json().get("meta", {}).get("count", 0)
-                except Exception:
-                    available_works = "unknown"
-
-                print(
-                    f"  [DryRun] OpenAlex works available ({year_from}-{year_to}): {available_works}"
-                )
-                print(
-                    f"  [DryRun] Would harvest {target_per_journal} articles and store in MinIO + PostgreSQL."
-                )
-                summary_results.append(
-                    {
-                        "title": journal.title,
-                        "job_id": "DRY-RUN",
-                        "status": "DRY-RUN",
-                        "harvested": target_per_journal,
-                        "fetched": target_per_journal,
-                        "parsed": target_per_journal,
-                        "normalized": target_per_journal,
-                        "elapsed_sec": 0,
-                    }
-                )
-                continue
-
-            # Create new AnalysisJob
-            job = AnalysisJob(
-                journal_id=journal.id,
-                configuration_id=config.id,
-                status=JobStatus.PENDING,
-                current_step="QUEUED",
-                progress=0.0,
+        if dry_run:
+            print(f"  [DryRun] Would harvest {target_per_journal} articles into Firestore.")
+            summary_results.append(
+                {
+                    "title": journal.title,
+                    "job_id": "DRY-RUN",
+                    "status": "DRY-RUN",
+                    "normalized": target_per_journal,
+                    "elapsed_sec": 0,
+                }
             )
-            db.add(job)
-            db.commit()
-            db.refresh(job)
-            job_id_str = str(job.id)
-            print(f"  [+] Created AnalysisJob: {job_id_str}")
+            continue
 
-        # Run pipeline outside the session context so run_pipeline_for_job manages its own session
+        job = job_repo.create(
+            {
+                "journal_id": str(journal.id),
+                "configuration_id": str(config.id),
+                "status": JobStatus.PENDING,
+                "current_step": "QUEUED",
+                "progress": 0.0,
+            }
+        )
+        job_id_str = str(job.id)
+        print(f"  [+] Created AnalysisJob: {job_id_str}")
+
         print(f"  [*] Executing full pipeline for job {job_id_str}...")
         job_start = time.time()
         try:
@@ -318,132 +264,49 @@ def run_seeding(
                 {
                     "title": meta["title"],
                     "job_id": job_id_str,
-                    "status": result.get("status", "COMPLETED"),
-                    "harvested": result.get("harvested", 0),
-                    "fetched": result.get("fetched", 0),
-                    "parsed": result.get("parsed", 0),
+                    "status": result.get("status", "UNKNOWN"),
                     "normalized": result.get("normalized", 0),
                     "elapsed_sec": round(job_elapsed, 1),
                 }
             )
         except Exception as e:
             job_elapsed = time.time() - job_start
-            print(f"  [✗] Job {job_id_str} failed after {job_elapsed:.1f}s: {e}")
+            print(f"  [✗] Job {job_id_str} failed with error: {e}")
             summary_results.append(
                 {
                     "title": meta["title"],
                     "job_id": job_id_str,
                     "status": f"FAILED: {e}",
-                    "harvested": 0,
-                    "fetched": 0,
-                    "parsed": 0,
                     "normalized": 0,
                     "elapsed_sec": round(job_elapsed, 1),
                 }
             )
 
-    # Summary report
-    total_elapsed = time.time() - overall_start
-    print("\n" + "=" * 90)
-    print("  SEEDING BATCH EXECUTION SUMMARY REPORT")
-    print("=" * 90)
-    fmt = "{:<35} | {:<12} | {:<9} | {:<7} | {:<7} | {:<10} | {:<6}"
-    print(
-        fmt.format(
-            "Journal Title", "Status", "Harvested", "Fetched", "Parsed", "Normalized", "Time(s)"
-        )
-    )
-    print("-" * 90)
-    total_norm = 0
-    total_harv = 0
-    total_fetch = 0
+    overall_elapsed = time.time() - overall_start
+    print("\n" + "=" * 80)
+    print("  SEEDING SUMMARY REPORT")
+    print("=" * 80)
     for r in summary_results:
-        print(
-            fmt.format(
-                r["title"][:35],
-                str(r["status"])[:12],
-                str(r["harvested"]),
-                str(r["fetched"]),
-                str(r["parsed"]),
-                str(r["normalized"]),
-                str(r["elapsed_sec"]),
-            )
-        )
-        if isinstance(r["normalized"], int):
-            total_norm += r["normalized"]
-        if isinstance(r["harvested"], int):
-            total_harv += r["harvested"]
-        if isinstance(r["fetched"], int):
-            total_fetch += r["fetched"]
-    print("-" * 90)
-    print(f"  TOTALS: Harvested={total_harv}, Fetched={total_fetch}, Normalized={total_norm}")
-    print(f"  Total Batch Time: {total_elapsed:.1f}s ({total_elapsed / 60:.2f} mins)")
-
-    # MinIO Verification
-    try:
-        if storage_service.use_minio:
-            prefix = f"{settings.MINIO_PREFIX}/"
-            objects = list(
-                storage_service.client.list_objects(
-                    storage_service.bucket, prefix=prefix, recursive=True
-                )
-            )
-            total_size_mb = sum(obj.size for obj in objects) / (1024 * 1024)
-            print("\n  [MinIO Storage Status]")
-            print(f"  Bucket: {storage_service.bucket}")
-            print(f"  Raw files stored: {len(objects)} files ({total_size_mb:.2f} MB)")
-            print("  Raw files retained permanently (no zero-disk cleanup): True")
-        else:
-            print("  [Storage Status] Local disk storage active.")
-    except Exception as e:
-        print(f"  [!] MinIO status check error: {e}")
-
-    print("=" * 90)
+        print(f"  {r['title']}: {r['status']} ({r['normalized']} articles, {r['elapsed_sec']}s)")
+    print(f"  Total time: {overall_elapsed:.1f}s")
+    print("=" * 80)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Seed ~900 Open Access articles for ML training")
-    parser.add_argument(
-        "--target-per-journal",
-        type=int,
-        default=180,
-        help="Number of articles to target per journal (default: 180)",
-    )
-    parser.add_argument(
-        "--journal",
-        type=str,
-        default=None,
-        help="Filter journal by key/name (e.g. 'plos_one', 'peerj_cs', 'all')",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Check metadata and OpenAlex availability without downloading",
-    )
-    parser.add_argument(
-        "--year-from",
-        type=int,
-        default=2022,
-        help="Publication start year (default: 2022)",
-    )
-    parser.add_argument(
-        "--year-to",
-        type=int,
-        default=2024,
-        help="Publication end year (default: 2024)",
-    )
-    parser.add_argument(
-        "--skip-if-completed",
-        action="store_true",
-        help="Skip journals that already have target normalized articles in DB",
-    )
-
+    parser = argparse.ArgumentParser(description="JSM Open Access Dataset Seeder")
+    parser.add_argument("--target", type=int, default=180, help="Target articles per journal")
+    parser.add_argument("--journal", type=str, default=None, help="Filter to specific journal key")
+    parser.add_argument("--dry-run", action="store_true", help="Dry run without downloading")
+    parser.add_argument("--year-from", type=int, default=2022, help="Start year")
+    parser.add_argument("--year-to", type=int, default=2024, help="End year")
+    parser.add_argument("--skip-completed", action="store_true", help="Skip if already completed")
     args = parser.parse_args()
+
     run_seeding(
-        target_per_journal=args.target_per_journal,
+        target_per_journal=args.target,
         journal_filter=args.journal,
         dry_run=args.dry_run,
         year_from=args.year_from,
         year_to=args.year_to,
-        skip_if_completed=args.skip_if_completed,
+        skip_if_completed=args.skip_completed,
     )

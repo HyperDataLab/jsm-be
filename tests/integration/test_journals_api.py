@@ -57,7 +57,7 @@ def test_journal_crud_and_job_lifecycle(client: TestClient):
         "reference_corpus_name": "General Software Engineering",
         "is_active": True,
     }
-    res_cfg = client.post("/api/v1/admin/journal-configurations", json=config_payload)
+    res_cfg = client.post("/api/v1/admin/configurations", json=config_payload)
     assert res_cfg.status_code == 201
     cfg_data = res_cfg.json()["data"]
     config_id = cfg_data["id"]
@@ -65,25 +65,25 @@ def test_journal_crud_and_job_lifecycle(client: TestClient):
     assert cfg_data["target_articles"] == 50
 
     # 5. List Configurations
-    res_cfgs = client.get("/api/v1/admin/journal-configurations")
+    res_cfgs = client.get("/api/v1/admin/configurations")
     assert res_cfgs.status_code == 200
     assert any(c["id"] == config_id for c in res_cfgs.json()["data"])
 
     # 6. Get Configuration by ID
-    res_get_cfg = client.get(f"/api/v1/admin/journal-configurations/{config_id}")
+    res_get_cfg = client.get(f"/api/v1/admin/configurations/{config_id}")
     assert res_get_cfg.status_code == 200
     assert res_get_cfg.json()["data"]["id"] == config_id
 
     # 7. Update Configuration
     update_payload = {"target_articles": 75, "year_to": 2025}
-    res_upd = client.put(f"/api/v1/admin/journal-configurations/{config_id}", json=update_payload)
+    res_upd = client.put(f"/api/v1/admin/configurations/{config_id}", json=update_payload)
     assert res_upd.status_code == 200
     assert res_upd.json()["data"]["target_articles"] == 75
 
     # 8. Trigger Analysis Job
     with patch("app.modules.journals.services.job_service.get_pipeline_queue"):
-        res_job = client.post(f"/api/v1/admin/journal-configurations/{config_id}/analyze")
-        assert res_job.status_code == 201
+        res_job = client.post(f"/api/v1/admin/configurations/{config_id}/trigger")
+        assert res_job.status_code == 202, res_job.json()
         job_data = res_job.json()["data"]
         job_id = job_data["id"]
         assert job_data["status"] == "PENDING"
@@ -106,9 +106,11 @@ def test_journal_crud_and_job_lifecycle(client: TestClient):
     assert res_arts.status_code == 200
 
     # 12. Retry Failed Articles
+    res_cancel = client.post(f"/api/v1/admin/analysis-jobs/{job_id}/cancel")
+    assert res_cancel.status_code == 200
     res_retry = client.post(f"/api/v1/admin/analysis-jobs/{job_id}/retry")
     assert res_retry.status_code == 200
 
     # 13. Delete Configuration
-    res_del = client.delete(f"/api/v1/admin/journal-configurations/{config_id}")
+    res_del = client.delete(f"/api/v1/admin/configurations/{config_id}")
     assert res_del.status_code == 200

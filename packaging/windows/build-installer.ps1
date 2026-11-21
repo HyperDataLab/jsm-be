@@ -68,9 +68,11 @@ try {
     & $FlutterExe pub get
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Flutter release dependencies.' }
     & $FlutterExe build windows --release --no-pub `
+        --dart-define=IS_PRODUCTION=true `
         --dart-define=JSM_LOCAL_DESKTOP=true `
-        --dart-define=SSO_ISSUER_URL=https://auth-api.hyperdatalab.org `
-        --dart-define=SSO_CLIENT_ID=researchpulse-ecosystem
+        --dart-define=SSO_ISSUER_URL=https://rpr-grobid-gateway.hpl-storage.workers.dev `
+        --dart-define=SSO_CLIENT_ID=hd_CeFMf5SSDY9xiAhP5vxS9Td3 `
+        --dart-define=SSO_REDIRECT_URI=http://localhost:5173/auth/callback
     if ($LASTEXITCODE -ne 0) { throw 'Flutter Windows release build failed.' }
 } finally {
     Pop-Location

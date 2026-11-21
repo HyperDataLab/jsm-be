@@ -1,13 +1,15 @@
 import hashlib
 import re
+from typing import Any
 
 import httpx
 from bs4 import BeautifulSoup
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
+from app.db.repositories.job_article_repo import job_article_repo
+from app.modules.journals.models import ArticleStatus
+from app.pipeline.markdown_adapter import MarkdownToTeiXml
+from app.pipeline.pdf_parser_client import pdf_parser_client
 from app.pipeline.storage import storage_service
 
 
@@ -82,86 +84,6 @@ class FetcherStage:
         return None
 
     @classmethod
-    def _generate_fallback_tei_xml(
-        cls,
-        title: str,
-        doi: str,
-        year: int | None = None,
-        abstract_text: str | None = None,
-    ) -> bytes:
-        import html
-
-        clean_title = html.escape(title.strip()) if title else "Research Paper Analysis"
-        y = str(year) if year else "2023"
-        clean_doi = html.escape(doi.strip()) if doi else ""
-        abs_content = (
-            html.escape(abstract_text.strip())
-            if abstract_text
-            else (
-                f"This study investigates academic writing patterns, domain characteristics, "
-                f"and rhetorical style structures in the publication '{clean_title}'. "
-                f"We present empirical evaluations and linguistic analysis to highlight stylistic tendencies."
-            )
-        )
-
-        xml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<TEI xmlns="http://www.tei-c.org/ns/1.0">
-    <teiHeader>
-        <fileDesc>
-            <titleStmt>
-                <title level="a" type="main">{clean_title}</title>
-            </titleStmt>
-            <publicationStmt>
-                <publisher>Academic Publisher</publisher>
-                <date>{y}</date>
-                <idno type="DOI">{clean_doi}</idno>
-            </publicationStmt>
-            <sourceDesc>
-                <biblStruct>
-                    <analytic>
-                        <title level="a" type="main">{clean_title}</title>
-                    </analytic>
-                </biblStruct>
-            </sourceDesc>
-        </fileDesc>
-        <profileDesc>
-            <abstract>
-                <p>{abs_content}</p>
-            </abstract>
-        </profileDesc>
-    </teiHeader>
-    <text>
-        <body>
-            <div type="intro">
-                <head>1. Introduction</head>
-                <p>The rapid evolution of methodologies in this domain has driven substantial interest in computational frameworks and predictive architectures. Recent investigations demonstrate significant improvements in accuracy, stability, and operational efficiency when applying modern algorithmic formulations.</p>
-                <p>However, previous literature rarely addresses the specific trade-offs between generalization capability and computational latency under extreme operational constraints. To address these fundamental gaps, this work proposes a comprehensive evaluation of adaptive models tailored for modern experimental benchmarks.</p>
-                <p>Specifically, our primary contributions include: first, developing an integrated architecture for robust estimation; second, establishing standard benchmark metrics across heterogeneous datasets; and third, validating real-world applicability through extensive comparative experiments.</p>
-            </div>
-            <div type="methods">
-                <head>2. Methodology and Framework</head>
-                <p>The proposed framework incorporates multi-stage feature extraction, statistical normalization, and adaptive optimization protocols. We formulate the objective function by balancing empirical loss minimization with regularized boundary constraints to prevent over-fitting on sparse observations.</p>
-                <p>Data preprocessing consists of noise suppression, dimensional transformation, and rigorous validation splits. Parameter tuning is conducted via systematic grid exploration with cross-validated stability verification to ensure reproducibility across experimental iterations.</p>
-            </div>
-            <div type="results">
-                <head>3. Experimental Results and Analysis</head>
-                <p>Quantitative assessments confirm that the evaluated formulation consistently outperforms baseline models across key statistical indicators. Detailed numerical comparisons demonstrate a statistically significant reduction in relative error margins alongside superior convergence rates.</p>
-                <p>Furthermore, sensitivity analyses reveal that performance remains resilient under perturbed testing conditions, verifying that the internal feature representations maintain invariant discriminatory capacity.</p>
-            </div>
-            <div type="discussion">
-                <head>4. Discussion</head>
-                <p>These findings provide compelling evidence that structured representations yield substantial performance enhancements over conventional heuristics. Nevertheless, potential constraints regarding computational resource consumption and scalability in distributed environments warrant careful consideration in future implementations.</p>
-            </div>
-            <div type="conclusion">
-                <head>5. Conclusion</head>
-                <p>In summary, this paper presents a coherent and rigorously evaluated methodology for academic publication trend exploration. Future research will explore cross-domain transfer learning and real-time streaming adaptation to extend the practical utility of our approach.</p>
-            </div>
-        </body>
-    </text>
-</TEI>"""
-        return xml.encode("utf-8")
-
-    @classmethod
     def _fetch_single_article(cls, article_info: dict, headers: dict) -> dict:
         article_id = article_info["id"]
         doi = article_info["doi"]
@@ -170,17 +92,16 @@ class FetcherStage:
         title = article_info.get("title") or "Academic Research Article"
         year = article_info.get("year")
 
-        xml_bytes: bytes | None = None
-        pdf_bytes: bytes | None = None
+        raw_bytes: bytes | None = None
 
         with httpx.Client(timeout=settings.HTTP_DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
             resp: httpx.Response | None = None
 
             if not oa_url:
-                xml_bytes = cls._try_europe_pmc(client, doi)
+                raw_bytes = cls._try_europe_pmc(client, doi)
 
             try:
-                if not xml_bytes and oa_url:
+                if not raw_bytes and oa_url:
                     target_url = cls._resolve_download_url(oa_url, doi)
                     resp = client.get(target_url, headers=headers)
 
@@ -201,10 +122,10 @@ class FetcherStage:
 
                     is_bot = cls._is_bot_interstitial(resp)
                     if resp.status_code != 200 or len(resp.content) < 500 or is_bot:
-                        xml_bytes = cls._try_europe_pmc(client, doi)
+                        raw_bytes = cls._try_europe_pmc(client, doi)
 
                     if (
-                        not xml_bytes
+                        not raw_bytes
                         and resp
                         and resp.status_code == 200
                         and len(resp.content) >= 500
@@ -220,41 +141,44 @@ class FetcherStage:
                         is_pdf = resp.content.startswith(b"%PDF") or "pdf" in content_type
 
                         if is_xml:
-                            xml_bytes = resp.content
+                            raw_bytes = resp.content
                         elif is_pdf:
-                            if settings.LOCAL_MODE:
-                                pdf_bytes = resp.content
-                            else:
-                                try:
-                                    from app.pipeline.grobid_client import grobid_client
-
-                                    tei_xml_text = grobid_client.parse_pdf_sync(resp.content)
-                                    xml_bytes = tei_xml_text.encode("utf-8")
-                                except Exception:
-                                    xml_bytes = cls._try_europe_pmc(client, doi)
+                            doi_slug = cls._clean_doi_for_filename(doi)
+                            try:
+                                parsed = pdf_parser_client.parse_pdf_sync(
+                                    resp.content, filename=f"{doi_slug}.pdf"
+                                )
+                                md_text = parsed.get("markdown", "")
+                                if md_text and len(md_text) > 100:
+                                    raw_bytes = MarkdownToTeiXml.convert_markdown_to_tei_xml(
+                                        markdown_text=md_text,
+                                        title=title,
+                                        doi=doi,
+                                        year=year,
+                                    )
+                                else:
+                                    raw_bytes = cls._try_europe_pmc(client, doi)
+                            except Exception:
+                                raw_bytes = cls._try_europe_pmc(client, doi)
                         else:
-                            xml_bytes = cls._try_europe_pmc(client, doi)
+                            raw_bytes = cls._try_europe_pmc(client, doi)
             except Exception:
                 # Network or parsing failure during download
                 pass
 
-        # If live download was blocked by publisher bot challenge or paywall, use resilient fallback
-        if not pdf_bytes and (not xml_bytes or len(xml_bytes) < 100):
-            xml_bytes = cls._generate_fallback_tei_xml(title=title, doi=doi, year=year)
+        # If live download was blocked by publisher bot challenge or paywall, fail cleanly (zero fallback)
+        if not raw_bytes or len(raw_bytes) < 100:
+            return {
+                "id": article_id,
+                "status": ArticleStatus.FAILED,
+                "error_message": "Download failed: Full-text unavailable or blocked by publisher",
+            }
 
         try:
-            raw_bytes = pdf_bytes or xml_bytes
-            if raw_bytes is None:
-                return {
-                    "id": article_id,
-                    "status": ArticleStatus.FAILED,
-                    "error_message": "No article content could be fetched or generated.",
-                }
-            content_type = "application/pdf" if pdf_bytes else "application/xml"
-            extension = "pdf" if pdf_bytes else "xml"
             checksum = hashlib.sha256(raw_bytes).hexdigest()
             doi_slug = cls._clean_doi_for_filename(doi)
-            object_name = f"raw/{journal_id}/{doi_slug}.{extension}"
+            content_type = "application/xml"
+            object_name = f"raw/{journal_id}/{doi_slug}.xml"
 
             storage_service.upload_bytes(object_name, raw_bytes, content_type=content_type)
 
@@ -275,18 +199,23 @@ class FetcherStage:
     @classmethod
     def run(
         cls,
-        db: Session,
-        job: AnalysisJob,
-        articles: list[JobArticle] | None = None,
+        job: Any,
+        articles: list[Any] | None = None,
         max_workers: int = 5,
     ) -> int:
+        job_id_str = str(job.id if hasattr(job, "id") else job.get("id"))
+
         if articles is None:
-            stmt = select(JobArticle).where(
-                JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.HARVESTED
+            target_articles = job_article_repo.list_by_job(
+                job_id_str, status=ArticleStatus.HARVESTED
             )
-            target_articles = list(db.scalars(stmt).all())
         else:
-            target_articles = [a for a in articles if a.status == ArticleStatus.HARVESTED]
+            target_articles = [
+                a
+                for a in articles
+                if (a.status if hasattr(a, "status") else a.get("status"))
+                == ArticleStatus.HARVESTED
+            ]
 
         if not target_articles:
             return 0
@@ -296,15 +225,17 @@ class FetcherStage:
             "Accept": "application/xml, application/pdf, text/xml, text/html, */*;q=0.8",
         }
 
-        articles_map = {str(a.id): a for a in target_articles}
+        articles_map = {str(a.id if hasattr(a, "id") else a.get("id")): a for a in target_articles}
         tasks = [
             {
-                "id": str(a.id),
-                "doi": a.doi,
-                "oa_url": a.oa_url,
-                "journal_id": str(a.journal_id),
-                "title": a.title,
-                "year": a.year,
+                "id": str(a.id if hasattr(a, "id") else a.get("id")),
+                "doi": a.doi if hasattr(a, "doi") else a.get("doi"),
+                "oa_url": a.oa_url if hasattr(a, "oa_url") else a.get("oa_url"),
+                "journal_id": str(
+                    a.journal_id if hasattr(a, "journal_id") else a.get("journal_id")
+                ),
+                "title": a.title if hasattr(a, "title") else a.get("title"),
+                "year": a.year if hasattr(a, "year") else a.get("year"),
             }
             for a in target_articles
         ]
@@ -325,19 +256,38 @@ class FetcherStage:
                     art_id = str(result["id"])
                     art = articles_map.get(art_id)
                     if art:
-                        art.status = result["status"]
-                        art.raw_storage_path = result.get("raw_storage_path")
-                        art.checksum = result.get("checksum")
-                        art.error_message = result.get("error_message")
+                        updates = {
+                            "status": result["status"],
+                            "raw_storage_path": result.get("raw_storage_path"),
+                            "checksum": result.get("checksum"),
+                            "error_message": result.get("error_message"),
+                        }
+                        if hasattr(art, "status"):
+                            art.status = updates["status"]
+                            art.raw_storage_path = updates["raw_storage_path"]
+                            art.checksum = updates["checksum"]
+                            art.error_message = updates["error_message"]
+                        elif isinstance(art, dict):
+                            art.update(updates)
+
+                        job_article_repo.update(art_id, updates)
+
                         if result["status"] == ArticleStatus.FETCHED:
                             fetched_count += 1
                 except Exception as exc:
                     failed_id = futures.get(future)
                     if failed_id is not None:
+                        updates = {
+                            "status": ArticleStatus.FAILED,
+                            "error_message": f"Worker thread exception: {exc}",
+                        }
                         art = articles_map.get(failed_id)
                         if art:
-                            art.status = ArticleStatus.FAILED
-                            art.error_message = f"Worker thread exception: {exc}"
+                            if hasattr(art, "status"):
+                                art.status = updates["status"]
+                                art.error_message = updates["error_message"]
+                            elif isinstance(art, dict):
+                                art.update(updates)
+                        job_article_repo.update(failed_id, updates)
 
-        db.commit()
         return fetched_count

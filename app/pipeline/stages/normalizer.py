@@ -1,9 +1,10 @@
+from concurrent.futures import ThreadPoolExecutor
 import re
+from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from app.modules.journals.models import AnalysisJob, ArticleStatus, JobArticle
+from app.core.config import settings
+from app.db.repositories.job_article_repo import job_article_repo
+from app.modules.journals.models import ArticleStatus
 
 
 class NormalizerStage:
@@ -39,73 +40,107 @@ class NormalizerStage:
         return re.findall(r"\b[\w'-]+\b", sentence)
 
     @classmethod
-    def run(
-        cls,
-        db: Session,
-        job: AnalysisJob,
-        articles: list[JobArticle] | None = None,
-    ) -> int:
-        if articles is None:
-            stmt = select(JobArticle).where(
-                JobArticle.job_id == job.id, JobArticle.status == ArticleStatus.PARSED
-            )
-            target_articles = list(db.scalars(stmt).all())
-        else:
-            target_articles = [a for a in articles if a.status == ArticleStatus.PARSED]
+    def _normalize_article(cls, article: Any) -> tuple[str, dict[str, Any]]:
+        art_id = str(article.id if hasattr(article, "id") else article.get("id"))
+        parsed = (
+            article.parsed_data
+            if hasattr(article, "parsed_data")
+            else article.get("parsed_data")
+        ) or {}
+        raw_sections = parsed.get("sections", [])
+        normalized_sections = []
+        sentence_global_idx = 1
 
-        normalized_count = 0
+        for sec in raw_sections:
+            orig_title = sec.get("title", "")
+            norm_type = cls.map_section_type(orig_title)
+            paragraphs = sec.get("paragraphs", [])
+            section_sentences = []
 
-        for article in target_articles:
-            parsed = article.parsed_data or {}
-            raw_sections = parsed.get("sections", [])
-            normalized_sections = []
-            sentence_global_idx = 1
-
-            for sec in raw_sections:
-                orig_title = sec.get("title", "")
-                norm_type = cls.map_section_type(orig_title)
-                paragraphs = sec.get("paragraphs", [])
-
-                section_sentences = []
-                for p in paragraphs:
-                    sentences = cls.split_sentences(p)
-                    for s_text in sentences:
-                        s_text_clean = s_text.strip()
-                        if len(s_text_clean) < 10:
-                            continue
-                        tokens = cls.tokenize(s_text_clean)
-                        section_sentences.append(
-                            {
-                                "sentence_id": f"s_{sentence_global_idx:04d}",
-                                "text": s_text_clean,
-                                "tokens": tokens,
-                            }
-                        )
-                        sentence_global_idx += 1
-
-                if section_sentences:
-                    normalized_sections.append(
+            for paragraph in paragraphs:
+                for sentence in cls.split_sentences(paragraph):
+                    sentence_clean = sentence.strip()
+                    if len(sentence_clean) < 10:
+                        continue
+                    section_sentences.append(
                         {
-                            "type": norm_type,
-                            "original_title": orig_title,
-                            "sentences": section_sentences,
+                            "sentence_id": f"s_{sentence_global_idx:04d}",
+                            "text": sentence_clean,
+                            "tokens": cls.tokenize(sentence_clean),
                         }
                     )
+                    sentence_global_idx += 1
 
-            if normalized_sections:
-                article.status = ArticleStatus.NORMALIZED
-                article.normalized_data = {
-                    "article_id": str(article.id),
-                    "doi": article.doi,
-                    "title": article.title,
-                    "year": article.year,
-                    "sections": normalized_sections,
-                }
-                article.error_message = None
-                normalized_count += 1
-            else:
-                article.status = ArticleStatus.FAILED
-                article.error_message = "Normalization resulted in empty sections"
+            if section_sentences:
+                normalized_sections.append(
+                    {
+                        "type": norm_type,
+                        "original_title": orig_title,
+                        "sentences": section_sentences,
+                    }
+                )
 
-        db.commit()
+        if not normalized_sections:
+            return art_id, {
+                "status": ArticleStatus.FAILED,
+                "error_message": "Normalization resulted in empty sections",
+            }
+
+        return art_id, {
+            "status": ArticleStatus.NORMALIZED,
+            "normalized_data": {
+                "article_id": art_id,
+                "doi": article.doi if hasattr(article, "doi") else article.get("doi"),
+                "title": article.title if hasattr(article, "title") else article.get("title"),
+                "year": article.year if hasattr(article, "year") else article.get("year"),
+                "sections": normalized_sections,
+            },
+            "error_message": None,
+        }
+
+    @classmethod
+    def run(
+        cls,
+        job: Any,
+        articles: list[Any] | None = None,
+        max_workers: int | None = None,
+    ) -> int:
+        job_id_str = str(job.id if hasattr(job, "id") else job.get("id"))
+
+        if articles is None:
+            target_articles = job_article_repo.list_by_job(job_id_str, status=ArticleStatus.PARSED)
+        else:
+            target_articles = [
+                a
+                for a in articles
+                if (a.status if hasattr(a, "status") else a.get("status")) == ArticleStatus.PARSED
+            ]
+
+        if not target_articles:
+            return 0
+
+        worker_limit = (
+            max_workers
+            if max_workers is not None
+            else getattr(settings, "PIPELINE_CONCURRENCY", 5)
+        )
+        worker_count = min(max(1, int(worker_limit)), len(target_articles))
+        normalized_count = 0
+
+        # Each paper is independent; serialize SQLite writes on this thread.
+        with ThreadPoolExecutor(
+            max_workers=worker_count, thread_name_prefix="jsm-normalizer"
+        ) as pool:
+            for article, (art_id, updates) in zip(
+                target_articles, pool.map(cls._normalize_article, target_articles), strict=True
+            ):
+                if hasattr(article, "status"):
+                    for name, value in updates.items():
+                        setattr(article, name, value)
+                elif isinstance(article, dict):
+                    article.update(updates)
+                job_article_repo.update(art_id, updates)
+                if updates["status"] == ArticleStatus.NORMALIZED:
+                    normalized_count += 1
+
         return normalized_count

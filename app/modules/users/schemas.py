@@ -28,3 +28,7 @@ class UserResponse(BaseModel):
     role: str
     is_active: bool
     created_at: datetime
+    sso_sub: str | None = None
+    student_id: str | None = None
+    major: str | None = None
+    picture: str | None = None

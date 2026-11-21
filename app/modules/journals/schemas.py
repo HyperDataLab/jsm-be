@@ -27,10 +27,10 @@ class OpenAlexJournalItem(BaseModel):
     # Local DB status fields
     analysis_status: AnalysisStatus = AnalysisStatus.NOT_ANALYZED
     is_imported: bool = False
-    journal_id: uuid.UUID | None = None
+    journal_id: str | None = None
     has_configuration: bool = False
-    latest_configuration_id: uuid.UUID | None = None
-    latest_job_id: uuid.UUID | None = None
+    latest_configuration_id: str | None = None
+    latest_job_id: str | None = None
     latest_job_status: str | None = None
 
 
@@ -112,6 +112,7 @@ class JournalConfigurationResponse(BaseModel):
 # ── Analysis Job Schemas ─────────────────────────────────────────
 class JobMetricsResponse(BaseModel):
     total_articles: int = 0
+    target_articles: int = 300
     harvested: int = 0
     fetched: int = 0
     parsed: int = 0
